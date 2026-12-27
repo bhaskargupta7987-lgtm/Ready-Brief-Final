@@ -116,7 +116,7 @@ Setup (Vercel):
 Every analysis goes through the AI: each analyse click (even with an
 unchanged prompt) makes a fresh API call with a new run seed, so the preview
 layout can differ a little each time while facts stay evidence-grounded.
-That means every click spends credits — watch `meta.creditsSpent`.
+That means every click spends credits. Model/cost details are never shown in the UI or returned in preview meta (v80).
 Privacy: briefs (and attached images — downscaled per count, logo max 384px, total payload capped) are sent to
 Adaption on every analysis, with `store: false`; BriefReady has no
 server-side storage (no Supabase/database) and keeps no images or
@@ -401,7 +401,7 @@ all inputs still fit the first screen on desktop and phone; only
 many attachments push the page down. Reduced-motion stops both.
 
 ## v79 — judge fixes: invented preview copy, stale status, dedupe (not pushed yet)
-Build `20261227-judgefix-v79`. Preview first, no push. Fixes exactly the
+Build `20261227-finaljudge-v80`. Preview first, no push. Fixes exactly the
 live-v78 judge list; v78 ticker/flow/compact/white-default/record-hidden/
 clear behaviour/scope/approval preserved.
 - **Preview invented tagline/nav**: nav labels are confirmed pages only
@@ -438,3 +438,13 @@ clear behaviour/scope/approval preserved.
 - **Clears**: renamed distinctly — "Clear prompt" (prompt only) vs
   "Clear everything" (whole session) — each disabled when it would
   clear nothing, with the reason in its title.
+
+
+## v80 — final judge fixes (preview first, not pushed)
+Build `20261227-finaljudge-v80`. Expanded preview popup meta is architecture
+only (model/cost/credits stripped from API meta and scrubbed client-side).
+A different brief's approval/baseline is hidden entirely — no approver,
+client or answers render under another brief. Preview footer/content never
+shows deadline/budget (filtered from checklist, stripped from model input
+and from generated HTML). Cream named = warm cream hero ground. Cover
+first on first load; only a reload landing on a section hash skips it.

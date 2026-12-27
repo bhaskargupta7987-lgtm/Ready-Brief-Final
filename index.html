@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="only light">
-<meta name="briefready-build" content="20261227-judgefix-v79">
-<!-- Export cache-busting: reference style.css?v=20261227-judgefix-v79 and script.js?v=20261227-judgefix-v79 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
+<meta name="briefready-build" content="20261227-finaljudge-v80">
+<!-- Export cache-busting: reference style.css?v=20261227-finaljudge-v80 and script.js?v=20261227-finaljudge-v80 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
 <link rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
 <meta name="theme-color" content="#6e24e9">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
@@ -18,6 +18,24 @@
     if (/^#approve=/.test(window.location.hash || "")){
       window.__BRIEFREADY_CLIENT_APPROVAL__ = true;
       document.documentElement.classList.add("client-approval-mode");
+    }
+    /* v80: cover first on a first load (owner rule). ONLY a reload
+       that lands on an in-page section hash (#scan, #verdict, ...)
+       skips the cover and returns to that section — a judge who
+       refreshes mid-work is not forced through the intro again.
+       First load / no hash / back-forward: cover, every time. */
+    var navType = "";
+    try {
+      var navEntry = performance.getEntriesByType &&
+        performance.getEntriesByType("navigation")[0];
+      navType = (navEntry && navEntry.type) ||
+        (performance.navigation && performance.navigation.type === 1
+          ? "reload" : "");
+    } catch(e){}
+    if (navType === "reload" &&
+        /^#(scan|verdict|ask|prompt|saved|next|top)$/.test(window.location.hash || "")){
+      window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__ = true;
+      document.documentElement.classList.add("skip-intro-reload-hash");
     }
   }catch(e){}
   try{
@@ -60,7 +78,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="style.css?v=20261227-judgefix-v79">
+<link rel="stylesheet" href="style.css?v=20261227-finaljudge-v80">
 <noscript></noscript>
 </head>
 <body class="intro-open">
@@ -101,12 +119,14 @@
   </div>
 </section>
 <script>
-/* #approve= client view: hide the cover before first paint of the
-   workspace (inline !important on the intro beats its inline styles).
-   Normal loads are untouched — cover first, every time. */
+/* #approve= client view / reload-on-section-hash: hide the cover
+   before first paint of the workspace (inline !important on the
+   intro beats its inline styles). Normal first loads are
+   untouched — cover first, every time. */
 (function(){
   try{
-    if (!window.__BRIEFREADY_CLIENT_APPROVAL__) return;
+    if (!window.__BRIEFREADY_CLIENT_APPROVAL__ &&
+        !window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__) return;
     var intro = document.getElementById("intro");
     if (intro){
       intro.style.setProperty("display", "none", "important");
@@ -115,7 +135,9 @@
       intro.setAttribute("aria-hidden", "true");
     }
     document.body.classList.remove("intro-open");
-    document.body.classList.add("app-entered", "client-approval-mode");
+    document.body.classList.add("app-entered");
+    if (window.__BRIEFREADY_CLIENT_APPROVAL__)
+      document.body.classList.add("client-approval-mode");
   }catch(e){}
 })();
 </script>
@@ -628,7 +650,7 @@
 </div>
 
 <!-- Intro failsafe: KEEP INLINE in the exported index.html, before
-     script.js?v=20261227-judgefix-v79. It is independent of the
+     script.js?v=20261227-finaljudge-v80. It is independent of the
      main script. HARD RULE: when intro + Start button markup exists, this
      watchdog NEVER hides, removes or aria-hides the intro — it only repairs
      its critical inline styles and, as a last resort, unlocks the app's
@@ -637,7 +659,7 @@
 <script data-briefready-failsafe="keep-inline">
 (function(){
   "use strict";
-  var BUILD = "20261227-judgefix-v79";
+  var BUILD = "20261227-finaljudge-v80";
   window.__BRIEFREADY_BUILD__ = BUILD;
   function byId(id){ return document.getElementById(id); }
   function warn(msg, err){ /* production: silent - recovery UI carries the message */ }
@@ -653,9 +675,13 @@
       /^#approve=/.test(window.location.hash || "") ||
       (document.body && document.body.classList.contains("client-approval-mode"));
   }
+  function skipIntroReloadHash(){
+    return !!window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__;
+  }
+  window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH_FN__ = skipIntroReloadHash;
   window.__BRIEFREADY_CLIENT_MODE__ = clientApprovalMode;
   function showIntro(){
-    if (clientApprovalMode()) return false; /* client view: never resurrect the cover */
+    if (clientApprovalMode() || skipIntroReloadHash()) return false; /* client view / reload-hash: never resurrect the cover */
     var intro = byId("intro"), btn = byId("startBtn");
     if (!intro || !btn) return false;
     intro.removeAttribute("hidden");
@@ -801,7 +827,7 @@
 
   function check(stage){
     try {
-      if (clientApprovalMode()) return;
+      if (clientApprovalMode() || skipIntroReloadHash()) return;
       if (!document.body.classList.contains("intro-open")) return;
       if (!byId("intro") || !byId("startBtn")){
         warn("Intro markup is missing (" + stage + "); unlocking the app.");
@@ -844,12 +870,14 @@
   /* Wire the fallback Start handler and re-assert critical styles right
      away, before the main script runs — the button works even if
      script.js is stale, slow or missing entirely. */
-  if (clientApprovalMode()){
-    /* Isolated client approval: no cover, app unlocked for the
-       client section only (CSS hides the workspace). */
+  if (clientApprovalMode() || skipIntroReloadHash()){
+    /* Isolated client approval / reload-on-section-hash: no cover,
+       app unlocked (CSS hides the workspace for client view only). */
     setAppInert(false);
     document.body.classList.remove("intro-open");
-    document.body.classList.add("app-entered", "client-approval-mode");
+    document.body.classList.add("app-entered");
+    if (clientApprovalMode())
+      document.body.classList.add("client-approval-mode");
     var caIntro = byId("intro");
     if (caIntro){
       setCritical(caIntro, "display", "none");
@@ -900,7 +928,7 @@
   });
 })();
 </script>
-<script defer src="script.js?v=20261227-judgefix-v79"></script>
-<script defer src="final-features.js?v=20261227-judgefix-v79"></script>
+<script defer src="script.js?v=20261227-finaljudge-v80"></script>
+<script defer src="final-features.js?v=20261227-finaljudge-v80"></script>
 </body>
 </html>

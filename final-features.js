@@ -1315,16 +1315,15 @@
       box.innerHTML = "<p><b>" + escHtml(statusText) + "</b></p>" + detail;
       return;
     }
-    /* Different brief (or none debriefed): history only, clearly
-       separated \u2014 never presented as this brief's approval. */
-    box.innerHTML =
-      (scope.hasCurrent
-        ? "<p><b>No approval for this brief yet.</b></p>"
-        : "<p><b>No brief debriefed yet.</b></p>") +
-      "<div class=\"approval-history\">" +
-      "<p><b>Saved approval for a different brief</b> (history only " +
-      "\u2014 not this brief, not used for it): " +
-      escHtml(statusText) + "</p>" + detail + "</div>";
+    /* v80: a different brief's approval is hidden ENTIRELY — no
+       approver, client, answers or clarity from another brief ever
+       render under this brief (judge: stale record contradicted
+       the "no approval yet" copy directly above it). The stored
+       record itself is untouched; reopening its own brief shows it. */
+    box.innerHTML = scope.hasCurrent
+      ? "<p><b>No approval for this brief yet.</b> Create the client " +
+        "approval link above; their return link is the sign-off.</p>"
+      : "";
   }
   var lastScopeIdentity = "";
   function refreshApprovalScope(reason) {
@@ -1363,8 +1362,7 @@
       else if (scope.hasCurrent && !scope.recordForCurrent)
         setText("approvalNote2",
           "No approval for this brief yet \u2014 create its client " +
-          "approval link above. Any saved approval below belongs to " +
-          "a different brief.");
+          "approval link above.");
       else if (!scope.hasCurrent)
         setText("approvalNote2",
           "Debrief a brief first \u2014 then create its client " +
@@ -2386,18 +2384,13 @@ setIntake("Recording… " + t);
     var scope = approvalScope();
     var base = getBaseline();
     if (!base) {
+      /* v80: never name another brief's client/approver here. */
       note.textContent = (scope.baseline && scope.baselineMatchesText)
         ? "Baseline saved for the loaded brief \u2014 debrief it and " +
           "Rescan with the answers to activate the scope check."
-        : scope.baseline
-        ? "No approved baseline for this brief. The saved baseline " +
-          "belongs to a different brief" +
-          (scope.baseline.clientName ? " (" + scope.baseline.clientName + ")" : "") +
-          (scope.baseline.approver ? ", approved by " + scope.baseline.approver : "") +
-          " \u2014 history only, scope check will not use it here. " +
-          "Import this brief's client approval first."
-        : "No approved baseline yet \u2014 import the client approval " +
-          "for this brief first. Scope checks compare against it.";
+        : "No approved baseline for this brief yet \u2014 import " +
+          "this brief's client approval first. Scope checks " +
+          "compare against it.";
       return;
     }
     note.textContent = "Baseline for this brief: " +

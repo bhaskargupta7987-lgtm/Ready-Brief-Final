@@ -130,7 +130,7 @@ const COLOUR_DEFS = {
   gold: "#f2b705", lime: "#84cc16", green: "#16a34a", emerald: "#059669",
   mint: "#25e6a3", sage: "#87a878", olive: "#7d9b00", brown: "#a34d12",
   bronze: "#c47b3a", copper: "#b87333", khaki: "#b3ac4e", sand: "#d6c29a",
-  beige: "#e6cb96", cream: "#ffe9ae", ivory: "#fffff0", white: "#ffffff",
+  beige: "#e6cb96", cream: "#fff3d6", ivory: "#fffff0", white: "#ffffff",
   silver: "#c0c0c0", grey: "#6b7280", gray: "#6b7280", charcoal: "#374151",
   black: "#111111",
 };
@@ -245,7 +245,11 @@ function previewChecklist(brief) {
     .map(_cleanConfirmed)
     .filter((t) => t && !/^rejected/i.test(t) &&
       !/^colours? mentioned:/i.test(t) && !/^style mentioned:/i.test(t) &&
-      !/^audience:/i.test(t));
+      !/^audience:/i.test(t) &&
+      /* v80: deadline/budget are project-management facts, never
+         client-facing preview content (judge: footer leaked
+         "DEADLINE: 20 JANUARY 2027 / BUDGET: ₹25,000"). */
+      !/\b(deadline|budget|launch date|delivery date)\b/i.test(t));
   const sectionOrder = (Array.isArray(brief?.sectionOrder) ? brief.sectionOrder : [])
     .map((s) => humanizeKeyText(String(s)))
     .filter((s) => s && !/^(header|hero|footer)/i.test(s));
@@ -668,6 +672,43 @@ function repairInvented(html, checklist, found) {
   return { html: out, repaired };
 }
 
+/* v80 deterministic preview hygiene, applied to every candidate:
+   (1) strip deadline/budget lines wherever the model put them
+   (footer especially); (2) cream named => cream hero ground. */
+function stripInternalFacts(html, checklist) {
+  let out = String(html || "");
+  const internal = /\b(deadline|budget|launch date|delivery date|project cost)\b/i;
+  // Whole small elements carrying an internal label go entirely.
+  out = out.replace(/<(p|li|span|div|small|td)\b[^>]*>([\s\S]*?)<\/\1>/gi,
+    (block, tag, inner) => {
+      const text = _visibleText(inner).trim();
+      if (text.length <= 120 && internal.test(text) &&
+          /[:₹]|\d/.test(text)) return "";
+      return block;
+    });
+  // Any remaining visible "DEADLINE: ... / BUDGET: ..." text run.
+  out = out.split(/(<style[\s\S]*?<\/style>|<[^>]+>)/gi).map((part) => {
+    if (part.startsWith("<")) return part;
+    return part
+      .replace(/\b(deadline|budget|launch date|delivery date)\s*[:\-–]\s*[^|·<]{0,60}/gi, "")
+      .replace(/\s*[|·]\s*(?=[|·]|$)/g, " ")
+      .replace(/\s{2,}/g, " ");
+  }).join("");
+  return out;
+}
+function ensureCreamHero(html, named) {
+  const cream = (named || []).find((c) => c.name === "cream");
+  if (!cream) return html;
+  const css = `<style data-briefready-cream-hero>body{background:${cream.hex}}` +
+    `[class*="hero" i],[id*="hero" i],main>section:first-of-type,` +
+    `body>section:first-of-type{background-color:${cream.hex}!important}` +
+    `[class*="hero" i] :not(a):not(button),[id*="hero" i] :not(a):not(button)` +
+    `{color:#243126}</style>`;
+  if (String(html).includes("data-briefready-cream-hero")) return html;
+  return /<\/head>/i.test(html)
+    ? String(html).replace(/<\/head>/i, css + "</head>")
+    : css + html;
+}
 function _humanizeVisible(html) {
   return String(html || "").split(/(<style[\s\S]*?<\/style>|<[^>]+>)/gi)
     .map((part) => part.startsWith("<") ? part : humanizeKeyText(part)).join("");
@@ -1115,14 +1156,13 @@ HARD RULES:
       html=_humanizeVisible(html);
       const rename=parseRename(instruction);
       const renamed=applyRenameAll(html, rename);
-      html=restoreDataImages(renamed.html, images);
+      html=stripInternalFacts(restoreDataImages(renamed.html, images), null);
       const usage=body.usage||{};
       return {html, meta:{mode:"edit", editInstruction:instruction,
-        model:body.model||model,
         diffSimilarity:Math.round(stats.similarity*1000)/1000,
         tagSimilarity:Math.round(stats.tagSimilarity*1000)/1000,
         renamedInstances:renamed.replaced,
-        costUsd:usage.cost??null, creditsSpent:usage.cost??null}};
+        }};
     }finally{clearTimeout(timer);}
   };
   try{
@@ -1140,7 +1180,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const key = process.env.ADAPTION_API_KEY;
   if (req.method === "GET") {
-    return res.status(key ? 200 : 503).json({ ok: Boolean(key), keyConfigured: Boolean(key), model: MODEL });
+    return res.status(key ? 200 : 503).json({ ok: Boolean(key), keyConfigured: Boolean(key) });
   }
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   if (!key) return res.status(503).json({ ok: false, keyConfigured: false, error: "ADAPTION_API_KEY not set on server" });
@@ -1236,9 +1276,9 @@ ${checklist.formRequired ? `- A real form (${checklist.formKind}) built as <div 
 
 Grounding rules (strict):
 - Use ONLY facts from the brief JSON. Unknown title = "[Title?]". Never invent business name, prices (use "₹ ?"), products, menu items, hours, phone, claims, discounts or offers (no "70% OFF", "free shipping" unless the brief says so — use dashed placeholders like "offer to be confirmed" instead, including inside a marquee).
-- NO INVENTED CONTENT (checked deterministically, invented designs lose): navigation links ONLY for the confirmed pages listed above${checklist.cta ? ` plus the one CTA button "${checklist.cta}"` : ""} — no extra Booking/Shop/Gallery nav item, in header, side rail, bottom nav or footer, as link, button or list item. NO invented tagline/slogan/hero subhead claim ("Serving quality...", "fresh & delicious", "made with love", "your trusted...", "taste the difference") unless those exact claim words are in the brief — the hero subhead restates confirmed facts only (confirmed sections, colours, purpose) or reads "Details to be confirmed". No category upgrade ("Fine Dining", "luxury", "gourmet", "premium") unless the brief says it. No named dishes/products/menu items unless the brief names them — use "Menu item to be confirmed" placeholders. No geography beyond the place the brief states (a city is not its state/country — do not add the state or "India"). Footer: NO copyright year (no "© 2027") unless the brief states one. No ratings, customer counts, "since YYYY", opening hours, phone or email unless stated — dashed "to be confirmed" placeholders instead.
+- NO INVENTED CONTENT (checked deterministically, invented designs lose): navigation links ONLY for the confirmed pages listed above${checklist.cta ? ` plus the one CTA button "${checklist.cta}"` : ""} — no extra Booking/Shop/Gallery nav item, in header, side rail, bottom nav or footer, as link, button or list item. NO invented tagline/slogan/hero subhead claim ("Serving quality...", "fresh & delicious", "made with love", "your trusted...", "taste the difference") unless those exact claim words are in the brief — the hero subhead restates confirmed facts only (confirmed sections, colours, purpose) or reads "Details to be confirmed". No category upgrade ("Fine Dining", "luxury", "gourmet", "premium") unless the brief says it. No named dishes/products/menu items unless the brief names them — use "Menu item to be confirmed" placeholders. No geography beyond the place the brief states (a city is not its state/country — do not add the state or "India"). Footer: NO copyright year (no "© 2027") unless the brief states one. NEVER show project-management facts anywhere in the preview — no deadline, launch/delivery date, budget or project cost, in the footer or anywhere else, even if the brief states them; they are not website content. No ratings, customer counts, "since YYYY", opening hours, phone or email unless stated — dashed "to be confirmed" placeholders instead.
 ${named.length
-  ? `- COLOURS — EVERY named colour must visibly appear: ${colourList}. Give EACH one a real visible role (nav band/rail, hero, section bands, list-row accents/borders, buttons, footer) — not just a hairline. Before finishing, check them off one by one: ${named.map((c) => c.name).join(" ✓, ")} ✓. A design missing any of them (e.g. no yellow) is a failure. Use only these colours and their tints/shades, plus neutral white/grey/black for text and surfaces.`
+  ? `- COLOURS — EVERY named colour must visibly appear: ${colourList}.${named.some((c) => c.name === "cream") ? " CREAM HERO: cream is the hero ground — the hero section background IS the cream hex above (warm cream, not white, not yellow), with dark text on it." : ""} Give EACH one a real visible role (nav band/rail, hero, section bands, list-row accents/borders, buttons, footer) — not just a hairline. Before finishing, check them off one by one: ${named.map((c) => c.name).join(" ✓, ")} ✓. A design missing any of them (e.g. no yellow) is a failure. Use only these colours and their tints/shades, plus neutral white/grey/black for text and surfaces.`
   : `- Colours: none named in the brief — neutral grey/white with a dashed "colours to be confirmed" note.`}
 - Rejected features must NOT appear. Unclear features appear only as dashed "to be confirmed" placeholders.
 - If the brief says images blank/later, use dotted blank placeholder areas labelled "image to come" — a full grid of empty blocks is exactly right, do not skip the blocks.
@@ -1272,7 +1312,10 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
   // and answers off the end of large payloads).
   const briefForModel = {
     originalBrief: String(brief.originalBrief || "").slice(0, 4000),
-    title: checklist.title, known: brief.known || null,
+    title: checklist.title,
+    /* v80: known.date/budget never reach the preview model. */
+    known: (() => { const k = { ...(brief.known || {}) };
+      delete k.date; delete k.budget; delete k.deadline; return k; })(),
     business: brief.business || null, purpose: brief.purpose || null,
     pages: brief.pages || null, sectionOrder: brief.sectionOrder || null,
     confirmedPages: checklist.confirmedPages, navLabels: checklist.navLabels,
@@ -1346,7 +1389,8 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
       // candidate is scored down / held for a cleaner model.
       const invented = inventedContent(html, checklist);
       const inventedRepair = repairInvented(html, checklist, invented);
-      html = inventedRepair.html;
+      html = stripInternalFacts(inventedRepair.html, checklist);
+      html = ensureCreamHero(html, named);
       html = embedImages(html, logos, products);
       // Completeness is scored BEFORE repair/colour-bar so the race
       // prefers a genuinely complete design; repair then guarantees
@@ -1359,11 +1403,9 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
       const finalReport = previewCompleteness(html, checklist, named);
       const usage = body.usage || {};
       return { html, meta: {
-        model: body.model || model,
         architecture: architecture.name,
         architectureId: architecture.id,
         marqueeAsked,
-        costUsd: usage.cost ?? null, creditsSpent: usage.cost ?? null,
         logoEmbedded: Boolean(logo && html.includes(logo)),
         logosProvided: logos.length,
         productsEmbedded: products.filter((prod) => html.includes(prod)).length,

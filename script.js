@@ -2220,7 +2220,7 @@ function confirmedPool(){
    The preview is designed by the AI itself. After every successful
    debrief the frontend POSTs the brief JSON + the same runSeed (+ the
    attached image, 768px version) to /api/preview, which returns
-   {html, meta:{model, creditsSpent}} — a sanitised standalone document.
+   {html, meta:{architecture, ...}} — a sanitised standalone document.
    There is NO preview section in the page: a fixed bottom-right popup
    shows generating, then ready — See preview opens the decoded design
    in a new tab (Blob URL), Redesign asks AI again. There is NO local
@@ -2466,12 +2466,18 @@ function renderPreviewPopup(){
   syncPreviewEditBox();
   /* Meta refreshes every timer tick while generating (elapsed).
      Ready shows architecture only — never model/cost/credits. */
+  /* v80: expanded popup meta is architecture ONLY. Scrub even the
+     architecture string so a stale saved meta / server change can
+     never surface a model name, cost or credits in the popup. */
+  var archLabel = String((p.meta && p.meta.architecture) || "")
+    .replace(/[^A-Za-z0-9 +&'\/-]/g, " ")
+    .replace(/\b(gemma|qwen|deepseek|glm|credits?|cost|usd|model)\b[^·]*/gi, "")
+    .replace(/\s+/g, " ").trim().slice(0, 60);
   $("previewPopupMeta").textContent =
     p.status === "loading"
       ? "Attempt " + (p.attempt || 1) + " of 3 · " + previewElapsedText()
       : p.status === "ready"
-        ? ("Fresh every debrief" +
-           (p.meta && p.meta.architecture ? " · " + p.meta.architecture : ""))
+        ? ("Fresh every debrief" + (archLabel ? " · " + archLabel : ""))
         : p.blocked
           ? "No preview call was made"
           : "No saved template was substituted";
@@ -8514,6 +8520,7 @@ document.addEventListener("keydown", function(e){
            Inert applies only while it is actually visible. */
         entered = false; leaving = false;
         showIntroCritical();
+        if (!window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__)
         document.body.classList.add("intro-open");
         document.body.classList.remove("app-entered");
         setAppInert(introIsVisible());
@@ -8606,13 +8613,16 @@ document.addEventListener("keydown", function(e){
   function backToIntro(){
     try {
       if (!intro || !startBtn || leaving || !entered) return;
+      /* Deliberate return to cover cancels the reload-hash skip. */
+      window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__ = false;
       /* State is untouched: typed brief, analysis, answers all stay put. */
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       intro.classList.add("ready", "settled");
       showIntroCritical();
       ready = true;
       entered = false;
-      document.body.classList.add("intro-open");
+      if (!window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__)
+        document.body.classList.add("intro-open");
       document.body.classList.remove("app-entered");
       window.scrollTo(0, 0);
       setAppInert(true);
@@ -8684,7 +8694,8 @@ document.addEventListener("keydown", function(e){
       return;
     }
 
-    /* Every fresh load/reload starts on the intro, whatever state the
+    /* v80 reload-on-section-hash: entered already, no cover.
+       Every other fresh load starts on the intro, whatever state the
        markup or a restored scroll/focus position suggests. No session or
        local storage flag is read here, so nothing can skip it. */
     intro.classList.remove("ready", "settled");
@@ -8948,7 +8959,8 @@ window.addEventListener("pageshow", function(e){
     forceClearRestoredEntries("bfcache");
     if (!document.body.classList.contains("client-approval-mode") &&
         typeof window.__BRIEFREADY_SHOW_INTRO__ === "function"){
-      document.body.classList.add("intro-open");
+      if (!window.__BRIEFREADY_SKIP_INTRO_RELOAD_HASH__)
+        document.body.classList.add("intro-open");
       document.body.classList.remove("app-entered");
       window.__BRIEFREADY_SHOW_INTRO__();
     }

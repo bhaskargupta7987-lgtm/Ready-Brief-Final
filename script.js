@@ -288,7 +288,7 @@ var state = {
   detectedArch:"", detectedVar:"", analyzed:false, briefText:"",
   answers:{}, answerRecords:[], originalBriefText:"", scannedAnswersKey:"[]",
   lastRescan:null, rescanCount:0,
-  known:{}, typos:[], approved:false, editingId:null, clarity:null,
+  known:{}, typos:[], approved:false, editingId:null, clarity:null, verdictId:"",
   focusPoints:[], rejected:[], productImages:[], deepUsed:false, aiUsed:false,
   aiCriteria:null, lastSource:"", layoutComp:0, lastLayoutKey:"", runCount:0,
   lastLayoutComp:null, layoutRun:0,
@@ -2092,6 +2092,38 @@ function sanitizeColourItems(items){
     return true;
   });
 }
+
+/* v81: "clean editorial" is ONE confirmed style phrase — never also
+   two unclear vague words ("clean", "editorial") or an unclear style
+   question. Applies to fresh debriefs AND reopened snapshots. */
+function sanitizeStyleSplit(items, briefText){
+  var phrase = stylePhrasesIn(briefText || "")[0] || "";
+  if (!phrase || phrase.indexOf(" ") === -1) return items;
+  var words = phrase.split(" ");
+  function isSplit(it){
+    var t = String((it && it.text) || "").toLowerCase();
+    var q = String((it && it.q) || "").toLowerCase();
+    var key = String((it && it.key) || "").toLowerCase();
+    if (words.some(function(w){ return key === "vague-" + w; })) return true;
+    if (/vague word/.test(t) &&
+        words.some(function(w){ return t.indexOf("\u201c" + w + "\u201d") !== -1 ||
+                                      t.indexOf('"' + w + '"') !== -1; })) return true;
+    if ((t.indexOf(phrase) !== -1 || q.indexOf(phrase) !== -1) &&
+        /style|look|reference|vague|clarify|confirm/.test(t + " " + q)) return true;
+    return false;
+  }
+  items.unclear = (items.unclear || []).filter(function(it){ return !isSplit(it); });
+  items.missing = (items.missing || []).filter(function(it){ return !isSplit(it); });
+  var styleItems = (items.confirmed || []).filter(function(it){
+    return /^Style mentioned:/i.test(it.text || ""); });
+  if (styleItems.length){
+    styleItems[0].text = "Style mentioned: " + phrase;
+    items.confirmed = items.confirmed.filter(function(it, i){
+      return !/^Style mentioned:/i.test(it.text || "") || it === styleItems[0]; });
+  }
+  return items;
+}
+
 function hslHex(h, s, l){
   h = ((h % 360) + 360) % 360 / 360;
   var r, g, b;
@@ -2404,7 +2436,7 @@ function renderPreviewPopup(){
     "|" + (p.meta && p.meta.referencesUsed ? "ref" + p.meta.referencesUsed
            : p.meta && p.meta.referenceUsed ? "ref" : "");
   pop.hidden = false;
-  /* Ready/error popup compacts after 10s so a stale popup never
+  /* Ready/error popup compacts after 4s so a stale popup never
      covers the Debrief button; hover/focus expands it (CSS), and
      focusing/typing a new prompt dismisses it outright. */
   if (p.status === "loading"){
@@ -2415,7 +2447,7 @@ function renderPreviewPopup(){
       pop.__compactTimer = null;
       if (!pop.hidden && previewState().status !== "loading")
         pop.classList.add("is-compact");
-    }, 10000);
+    }, 4000);
   }
   pop.classList.toggle("is-error", p.status === "error");
   pop.classList.toggle("is-ready", p.status === "ready");
@@ -2462,6 +2494,18 @@ function renderPreviewPopup(){
     $("seePreviewBtn").hidden = p.status !== "ready";
     $("previewPopupRedesign").hidden = p.status !== "ready";
     $("previewPopupRetry").hidden = p.status !== "error" || !!p.blocked;
+  }
+
+  /* v81: live thumbnail inside the popup (scaled, inert) so judges
+     see the design without it covering the verdict. */
+  var thumb = $("previewPopupThumb"), frame = $("previewPopupFrame");
+  if (thumb && frame){
+    var showThumb = p.status === "ready" && !!p.html;
+    thumb.hidden = !showThumb;
+    if (showThumb && frame.dataset.thumbSig !== sig){
+      frame.dataset.thumbSig = sig;
+      try{ frame.srcdoc = sanitizePreviewHtml(p.html) || ""; }catch(e){}
+    }
   }
   syncPreviewEditBox();
   /* Meta refreshes every timer tick while generating (elapsed).
@@ -2772,6 +2816,7 @@ function verdictSnapshot(){
     answers: clone(state.answers) || {},
     answerRecords: clone(state.answerRecords) || [],
     approved: !!state.approved,
+    verdictId: state.verdictId || "",
     clarity: state.clarity,
     detectedArch: state.detectedArch || "",
     detectedVar: state.detectedVar || "",
@@ -2853,6 +2898,8 @@ function reopenSavedBrief(entry, opts){
   state.answerRecords = snap.answerRecords || [];
   state.answers = snap.answers || {};
   rebuildAnswersDict();
+  state.verdictId = snap.verdictId ||
+    ("legacy-" + (entry.id || "") + "-" + (snap.clarity != null ? snap.clarity : ""));
   state.approved = !!snap.approved;
   state.detectedArch = snap.detectedArch || "";
   state.detectedVar = snap.detectedVar || "";
@@ -2899,6 +2946,8 @@ function reopenSavedBrief(entry, opts){
     (state.approved ? " and client approval" : "") +
     " restored from Saved briefs on this device.";
   state.items.confirmed = sanitizeColourItems(state.items.confirmed);
+  state.items = sanitizeStyleSplit(state.items,
+    state.originalBriefText || entry.prompt || "");
   renderXray();
   renderCats();
   renderSuggestions();
@@ -7412,6 +7461,13 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
   }
   state.known = {};
   state.approved = false; state.editingId = null;
+  /* v81: every FRESH debrief is a NEW verdict identity. An approval
+     binds to the verdictId it was imported on — re-debriefing the
+     same brief text can never resurrect an old sign-off. A rescan
+     of the same verdict keeps its identity. */
+  if (!isRescan || !state.verdictId)
+    state.verdictId = "v" + Date.now().toString(36) + "-" +
+      Math.random().toString(36).slice(2, 10);
   state.suggestions = []; state.addedSuggestions = [];
   hideNewEntryPopup(true);
   renderSuggestions();
@@ -7706,6 +7762,10 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
     });
   });
   confirmed = sanitizeColourItems(confirmed);
+  var splitFix = sanitizeStyleSplit(
+    {confirmed:confirmed, unclear:unclear, missing:missing}, text);
+  confirmed = splitFix.confirmed; unclear = splitFix.unclear;
+  missing = splitFix.missing;
   state.items = {confirmed:confirmed, unclear:unclear, missing:missing};
   $("detectNote").textContent = "Run #" + runNo + " · " +
     (state.detectedArch || "type not named — pick above") +

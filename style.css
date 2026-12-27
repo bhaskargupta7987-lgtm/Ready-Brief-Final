@@ -2792,3 +2792,12 @@ textarea#brief::placeholder{color:var(--muted);opacity:.72;font-style:italic}
 .analysing.show{visibility:visible}
 #clearPromptBtn:disabled,#clearBtn:disabled{opacity:.45;cursor:not-allowed;background:transparent;color:var(--muted)}
 #clearPromptBtn:disabled:hover,#clearBtn:disabled:hover{background:transparent;color:var(--muted);border-color:var(--line)}
+
+/* v81 popup: thumbnail + slimmer, compacts fast, never sprawls */
+.preview-popup{width:min(340px,calc(100vw - 24px))}
+.pp-thumb{height:150px;border-radius:14px;overflow:hidden;border:1px solid var(--line);margin:10px 0 4px;background:#fff}
+.pp-thumb[hidden]{display:none}
+.pp-thumb iframe{width:1280px;height:800px;border:0;transform:scale(.245);transform-origin:top left;pointer-events:none}
+.preview-popup.is-compact .pp-thumb{height:84px}
+.preview-popup.is-compact .pp-thumb iframe{transform:scale(.245)}
+@media(max-width:560px){.pp-thumb{height:110px}}

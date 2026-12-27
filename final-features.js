@@ -297,6 +297,35 @@
         verifiedHashFor.hash === storedHash) return true;
     return false;
   }
+  function currentVerdictId() {
+    var st = (typeof state !== "undefined") ? state : null;
+    return String((st && st.verdictId) || "");
+  }
+  /* v81 ROOT FIX: approval/baseline bind to the exact VERDICT, not
+     just the brief text. Re-debriefing the same text (Sample 06 run
+     #3 after an approved run #1) is a different verdict — the old
+     sign-off is quarantined on EVERY path (fresh, reopen, scope).
+     Legacy records (no verdictId) count only when clarity AND the
+     confirmed-item set exactly match the verdict on screen. */
+  function verdictMatches(storedVerdictId, storedClarity, storedConfirmed) {
+    var st = (typeof state !== "undefined") ? state : null;
+    if (!st || !st.analyzed) return false;
+    var cur = currentVerdictId();
+    if (storedVerdictId) return !!cur && storedVerdictId === cur;
+    if (typeof storedClarity === "number" &&
+        typeof st.clarity === "number" && storedClarity !== st.clarity)
+      return false;
+    if (Array.isArray(storedConfirmed) && storedConfirmed.length) {
+      var norm = function (arr) {
+        return arr.map(function (t) {
+          return String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+        }).filter(Boolean).sort().join("|");
+      };
+      if (norm(storedConfirmed) !== norm(itemTexts("confirmed")))
+        return false;
+    } else if (typeof storedClarity !== "number") return false;
+    return true;
+  }
   function approvalScope() {
     var record = storeGet(RECORD_KEY);
     var baseline = storeGet(BASELINE_KEY);
@@ -312,9 +341,13 @@
         normBriefText(baseline.brief) === currentText),
       recordForCurrent: !!(record && hasCurrent && matchesCurrent(
         recordBriefText(record, baseline), record.briefFingerprint,
-        record.briefHash)),
+        record.briefHash) && verdictMatches(record.verdictId,
+          record.clarityAtImport,
+          baseline && baseline.id === record.id ? baseline.confirmed : null)),
       baselineForCurrent: !!(baseline && hasCurrent && matchesCurrent(
-        baseline.brief, baseline.briefFingerprint, baseline.briefHash))
+        baseline.brief, baseline.briefFingerprint, baseline.briefHash) &&
+        verdictMatches(baseline.verdictId, baseline.clarity,
+          baseline.confirmed))
     };
   }
   /* Async SHA check for legacy records (hash only, no brief text):
@@ -952,6 +985,7 @@
       clientName: currentClientName(),
       brief: brief,
       clarity: (typeof st.clarity === "number") ? st.clarity : null,
+      verdictId: st.verdictId || "",
       confirmed: itemTexts("confirmed"),
       unclear: itemTexts("unclear"),
       missing: itemTexts("missing"),
@@ -1193,6 +1227,7 @@
           kind: "approved",
           id: payload.id,
           briefHash: briefHash,
+          verdictId: payload.verdictId || "",
           approver: name,
           approvedAt: nowIso(),
           answers: answers,
@@ -1311,7 +1346,8 @@
           }).join("") + "</ul>"
         : "");
     if (scope.recordForCurrent ||
-        (scope.recordMatchesText && /^pending/.test(record.status || ""))) {
+        (scope.recordMatchesText && /^pending/.test(record.status || "") &&
+         verdictMatches(record.verdictId, record.clarityAtImport, null))) {
       box.innerHTML = "<p><b>" + escHtml(statusText) + "</b></p>" + detail;
       return;
     }
@@ -1329,10 +1365,22 @@
   function refreshApprovalScope(reason) {
     var scope = approvalScope();
     var identity = (scope.hasCurrent ? briefFingerprint(currentBriefText()) : "none") +
+      "|" + currentVerdictId() +
       "|" + (scope.recordForCurrent ? "rec" : "-") +
       "|" + (scope.baselineForCurrent ? "base" : "-");
     var changed = identity !== lastScopeIdentity;
     lastScopeIdentity = identity;
+    /* Quarantine: approved state with no record bound to THIS
+       verdict (stale snapshot / fresh run) is switched off. */
+    var stQ = (typeof state !== "undefined") ? state : null;
+    if (stQ && stQ.analyzed && stQ.approved && !scope.recordForCurrent &&
+        reason !== "import") {
+      stQ.approved = false;
+      if (typeof renderCats === "function")
+        safe(function () { renderCats(); });
+      if (typeof refreshCorrected === "function")
+        safe(function () { refreshCorrected(); });
+    }
     renderApprovalRecord(scope.record);
     updateScopeBaselineNote();
     if (changed && reason !== "hash-verified") {
@@ -1419,7 +1467,9 @@
     return currentHashPromise.then(function (currentHash) {
       var matches = !!(st && st.analyzed &&
         ((request && request.id && request.id === payload.id) ||
-         (briefHash && currentHash === briefHash)));
+         (!payload.verdictId && briefHash && currentHash === briefHash) ||
+         (payload.verdictId && st.verdictId &&
+          payload.verdictId === st.verdictId)));
       /* Refresh reconciliation: entries are blank after reload, but
          the saved brief keeps its verdict. If this return link
          belongs to a saved run, reopen that verdict first so the
@@ -1508,6 +1558,7 @@
         briefHash: payload.briefHash || briefHash,
         brief: payload.brief || currentBriefText(),
         briefFingerprint: briefFingerprint(payload.brief || currentBriefText()),
+        verdictId: (st && st.verdictId) || payload.verdictId || "",
         clarityAtImport: clarityAtImport,
         answers: answers, skippedAnswers: skipped,
         checksum: payload.checksum
@@ -1521,6 +1572,7 @@
         brief: payload.brief || currentBriefText(),
         briefHash: payload.briefHash || briefHash,
         briefFingerprint: briefFingerprint(payload.brief || currentBriefText()),
+        verdictId: (st && st.verdictId) || payload.verdictId || "",
         clarity: clarityAtImport !== null ? clarityAtImport
                  : (typeof payload.clarity === "number" ? payload.clarity : null),
         confirmed: (payload.confirmed && payload.confirmed.length)
@@ -2354,13 +2406,15 @@ setIntake("Recording… " + t);
     var st = (typeof state !== "undefined") ? state : null;
     /* Never fabricate a baseline for a pending new brief out of the
        previous brief's approved items. */
-    if (!st || !st.analyzed || !st.approved || pendingNewBriefText())
+    if (!st || !st.analyzed || !st.approved || pendingNewBriefText() ||
+        !approvalScope().recordForCurrent)
       return null;
     return {
       v: 1, status: "approved", savedAt: nowIso(),
       clientName: currentClientName(),
       brief: currentBriefText(),
       briefFingerprint: briefFingerprint(currentBriefText()),
+      verdictId: st.verdictId || "",
       clarity: (typeof st.clarity === "number") ? st.clarity : null,
       confirmed: itemTexts("confirmed"),
       unclear: itemTexts("unclear"),
@@ -2803,6 +2857,7 @@ setIntake("Recording… " + t);
     var scopeNow = approvalScope();
     var identityNow = (scopeNow.hasCurrent
         ? briefFingerprint(currentBriefText()) : "none") +
+      "|" + currentVerdictId() +
       "|" + (scopeNow.recordForCurrent ? "rec" : "-") +
       "|" + (scopeNow.baselineForCurrent ? "base" : "-");
     if (identityNow !== lastScopeIdentity && !syncFinalGates._refreshing) {

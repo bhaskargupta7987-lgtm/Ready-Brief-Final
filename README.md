@@ -401,7 +401,7 @@ all inputs still fit the first screen on desktop and phone; only
 many attachments push the page down. Reduced-motion stops both.
 
 ## v79 — judge fixes: invented preview copy, stale status, dedupe (not pushed yet)
-Build `20261227-finaljudge-v80`. Preview first, no push. Fixes exactly the
+Build `20261227-judge95-v81`. Preview first, no push. Fixes exactly the
 live-v78 judge list; v78 ticker/flow/compact/white-default/record-hidden/
 clear behaviour/scope/approval preserved.
 - **Preview invented tagline/nav**: nav labels are confirmed pages only
@@ -441,7 +441,7 @@ clear behaviour/scope/approval preserved.
 
 
 ## v80 — final judge fixes (preview first, not pushed)
-Build `20261227-finaljudge-v80`. Expanded preview popup meta is architecture
+Build `20261227-judge95-v81`. Expanded preview popup meta is architecture
 only (model/cost/credits stripped from API meta and scrubbed client-side).
 A different brief's approval/baseline is hidden entirely — no approver,
 client or answers render under another brief. Preview footer/content never

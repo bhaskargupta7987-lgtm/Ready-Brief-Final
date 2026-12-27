@@ -709,6 +709,50 @@ function ensureCreamHero(html, named) {
     ? String(html).replace(/<\/head>/i, css + "</head>")
     : css + html;
 }
+
+/* v81 preview hygiene: duplicate sections removed (keep first),
+   saturated yellow never stands in for cream, footer uses the
+   named palette (never plain black when colours were named). */
+function dedupeSections(html) {
+  const seen = new Set();
+  return String(html || "").replace(
+    /<section\b[^>]*>([\s\S]*?)<\/section>/gi, (block, inner) => {
+      if (/<section\b/i.test(inner)) return block; // nested: leave
+      const head = (inner.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i) || [])[1];
+      const key = _visibleText(head || "").toLowerCase()
+        .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+      if (!key || key.length < 3) return block;
+      if (seen.has(key)) return "";
+      seen.add(key);
+      return block;
+    });
+}
+function fixPaletteDrift(html, named) {
+  let out = String(html || "");
+  const names = (named || []).map((c) => c.name);
+  const cream = (named || []).find((c) => c.name === "cream");
+  if (cream && !names.includes("yellow") && !names.includes("gold") &&
+      !names.includes("mustard")) {
+    // Saturated yellows -> the exact cream hex.
+    out = out.replace(/#(?:ffeb3b|fdd835|fbc02d|ffea00|ffe600|ffd600|ffcc00|f7d117|f5c518|eab308|facc15|fde047|fef08a)\b/gi, cream.hex);
+    out = out.replace(/\bbackground(?:-color)?\s*:\s*yellow\b/gi,
+      "background:" + cream.hex);
+  }
+  const primary = (named || []).find((c) => c.name !== "cream" &&
+    c.name !== "white" && c.hex);
+  if (primary) {
+    // Footer on the primary named colour, readable text — never a
+    // black footer with grey text outside the palette.
+    out = out.replace(/<footer\b([^>]*)>/i, (m, attrs) => {
+      const clean = String(attrs).replace(/\sstyle="[^"]*"/i, "");
+      return `<footer${clean} style="background:${primary.hex};color:#fff;padding:28px 22px">`;
+    });
+    out = out.replace(/(footer[^{]*\{[^}]*?)background(?:-color)?\s*:\s*(?:#000(?:000)?|black|#111(?:111)?|#1a1a1a)\b/gi,
+      "$1background:" + primary.hex);
+  }
+  return out;
+}
+
 function _humanizeVisible(html) {
   return String(html || "").split(/(<style[\s\S]*?<\/style>|<[^>]+>)/gi)
     .map((part) => part.startsWith("<") ? part : humanizeKeyText(part)).join("");
@@ -1156,7 +1200,7 @@ HARD RULES:
       html=_humanizeVisible(html);
       const rename=parseRename(instruction);
       const renamed=applyRenameAll(html, rename);
-      html=stripInternalFacts(restoreDataImages(renamed.html, images), null);
+      html=dedupeSections(stripInternalFacts(restoreDataImages(renamed.html, images), null));
       const usage=body.usage||{};
       return {html, meta:{mode:"edit", editInstruction:instruction,
         diffSimilarity:Math.round(stats.similarity*1000)/1000,
@@ -1390,6 +1434,8 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
       const invented = inventedContent(html, checklist);
       const inventedRepair = repairInvented(html, checklist, invented);
       html = stripInternalFacts(inventedRepair.html, checklist);
+      html = dedupeSections(html);
+      html = fixPaletteDrift(html, named);
       html = ensureCreamHero(html, named);
       html = embedImages(html, logos, products);
       // Completeness is scored BEFORE repair/colour-bar so the race

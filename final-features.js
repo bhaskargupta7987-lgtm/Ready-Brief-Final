@@ -52,6 +52,7 @@
   var RECORD_KEY = "briefready-approval-record-v1";
   var BASELINE_KEY = "briefready-approved-baseline-v1";
   var REQUEST_KEY = "briefready-approval-request-v1";
+  var HISTORY_KEY = "briefready-approval-history-v1";
   var GATE = (typeof BUILD_GATE !== "undefined" && BUILD_GATE) ? BUILD_GATE : 70;
   var WHISPER_CDN =
     "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
@@ -154,6 +155,77 @@
       root.localStorage.setItem(key, JSON.stringify(value));
     });
   }
+  function storeRemove(key) {
+    safe(function () { root.localStorage.removeItem(key); });
+  }
+  /* v82 FORCE-CLEAR: matching logic (text/clarity/confirmed-set)
+     kept resurrecting a previous run's approval on a fresh debrief
+     of the same sample (live v81 judge: 64/100). No matching at
+     all now: a fresh debrief START archives the old record/baseline
+     into history (keyed by its verdictId, so reopening THAT saved
+     verdict restores it exactly) and removes the live keys
+     unconditionally. Scope result/input and approval link clear too. */
+  function archiveApprovalHistory() {
+    var record = storeGet(RECORD_KEY), baseline = storeGet(BASELINE_KEY);
+    if (!record && !baseline) return;
+    var history = storeGet(HISTORY_KEY) || {};
+    var key = String((record && record.verdictId) ||
+                     (baseline && baseline.verdictId) || "");
+    if (!key) key = "legacy-" + briefFingerprint(
+      (record && record.brief) || (baseline && baseline.brief) || "") +
+      "-" + ((record && record.clarityAtImport) ||
+             (baseline && baseline.clarity) || "");
+    history[key] = { record: record || null, baseline: baseline || null,
+                     archivedAt: nowIso() };
+    var keys = Object.keys(history);
+    while (keys.length > 10) delete history[keys.shift()];
+    storeSet(HISTORY_KEY, history);
+  }
+  function forceClearApproval(reason) {
+    archiveApprovalHistory();
+    storeRemove(RECORD_KEY); storeRemove(BASELINE_KEY);
+    storeRemove(REQUEST_KEY);
+    verifiedHashFor = { text: "", hash: "" };
+    lastApprovalLink = ""; lastApprovalLinkFor = "";
+    setLinkOut("approvalLinkOut", "");
+    var wa = el("waApprovalLink");
+    if (wa && wa.dataset) delete wa.dataset.waUrl;
+    lastScopeResult = null;
+    var sr = el("scopeResult"); if (sr) sr.innerHTML = "";
+    var si = el("scopeInput"); if (si) si.value = "";
+    var st = (typeof state !== "undefined") ? state : null;
+    if (st) st.approved = false;
+    lastScopeIdentity = "";
+    renderApprovalRecord(null);
+    updateScopeBaselineNote();
+    setText("approvalNote2",
+      "No approval for this brief yet \u2014 create its client " +
+      "approval link above.");
+    syncFinalGates();
+  }
+  /* Reopen exact round-trip: restore ONLY the approval bound to
+     this saved verdict (snapshot copy first, history second);
+     a saved verdict with no approval force-clears any live record
+     so nothing stale shows under it. */
+  function restoreApprovalForVerdict(verdictId, snapRecord, snapBaseline, approved) {
+    var record = snapRecord || null, baseline = snapBaseline || null;
+    if (!record && verdictId) {
+      var history = storeGet(HISTORY_KEY) || {};
+      var hit = history[verdictId];
+      if (hit) { record = hit.record || null; baseline = hit.baseline || null; }
+    }
+    if (!approved || !record) { forceClearApproval("reopen-unapproved"); return false; }
+    archiveApprovalHistory();
+    storeSet(RECORD_KEY, record);
+    if (baseline) storeSet(BASELINE_KEY, baseline); else storeRemove(BASELINE_KEY);
+    lastScopeIdentity = "";
+    renderApprovalRecord(record);
+    updateScopeBaselineNote();
+    syncFinalGates();
+    return true;
+  }
+  root.__BRIEFREADY_FORCE_CLEAR_APPROVAL__ = forceClearApproval;
+  root.__BRIEFREADY_RESTORE_APPROVAL__ = restoreApprovalForVerdict;
   function nowIso() { return new Date().toISOString(); }
   function makeId() {
     return safe(function () {

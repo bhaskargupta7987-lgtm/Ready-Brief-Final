@@ -401,7 +401,7 @@ all inputs still fit the first screen on desktop and phone; only
 many attachments push the page down. Reduced-motion stops both.
 
 ## v79 — judge fixes: invented preview copy, stale status, dedupe (not pushed yet)
-Build `20261227-judge95-v81`. Preview first, no push. Fixes exactly the
+Build `20261227-forceclear-v82`. Preview first, no push. Fixes exactly the
 live-v78 judge list; v78 ticker/flow/compact/white-default/record-hidden/
 clear behaviour/scope/approval preserved.
 - **Preview invented tagline/nav**: nav labels are confirmed pages only
@@ -441,10 +441,22 @@ clear behaviour/scope/approval preserved.
 
 
 ## v80 — final judge fixes (preview first, not pushed)
-Build `20261227-judge95-v81`. Expanded preview popup meta is architecture
+Build `20261227-forceclear-v82`. Expanded preview popup meta is architecture
 only (model/cost/credits stripped from API meta and scrubbed client-side).
 A different brief's approval/baseline is hidden entirely — no approver,
 client or answers render under another brief. Preview footer/content never
 shows deadline/budget (filtered from checklist, stripped from model input
 and from generated HTML). Cream named = warm cream hero ground. Cover
 first on first load; only a reload landing on a section hash skips it.
+
+## v82 — force-clear approval, exact round-trip (preview first, not pushed)
+Build `20261227-forceclear-v82`. Every fresh debrief START unconditionally
+archives any prior approval record/baseline to history (keyed by verdictId)
+and removes the live approval/baseline/scope state — no text/clarity matching
+can resurrect a previous run's sign-off (live v81 judge: stale approval on
+fresh Sample 06). Rescan keeps approval. Saved verdicts snapshot their bound
+approval/baseline; reopening restores clarity/items/questions exactly (no
+recompute/sanitize mutation) and restores only that verdict's approval.
+Preview cream is the exact pale tint #fff8e7 (any saturated yellow converted),
+footer ground returns to cream with dark text. Preview popup thumbnail loads
+eagerly and is the single ready notice — no duplicate toast.

@@ -130,7 +130,7 @@ const COLOUR_DEFS = {
   gold: "#f2b705", lime: "#84cc16", green: "#16a34a", emerald: "#059669",
   mint: "#25e6a3", sage: "#87a878", olive: "#7d9b00", brown: "#a34d12",
   bronze: "#c47b3a", copper: "#b87333", khaki: "#b3ac4e", sand: "#d6c29a",
-  beige: "#e6cb96", cream: "#fff3d6", ivory: "#fffff0", white: "#ffffff",
+  beige: "#e6cb96", cream: "#fff8e7", ivory: "#fffff0", white: "#ffffff",
   silver: "#c0c0c0", grey: "#6b7280", gray: "#6b7280", charcoal: "#374151",
   black: "#111111",
 };
@@ -733,16 +733,36 @@ function fixPaletteDrift(html, named) {
   const cream = (named || []).find((c) => c.name === "cream");
   if (cream && !names.includes("yellow") && !names.includes("gold") &&
       !names.includes("mustard")) {
-    // Saturated yellows -> the exact cream hex.
-    out = out.replace(/#(?:ffeb3b|fdd835|fbc02d|ffea00|ffe600|ffd600|ffcc00|f7d117|f5c518|eab308|facc15|fde047|fef08a)\b/gi, cream.hex);
+    // v82: ANY saturated yellow (hex or rgb) -> exact cream tint
+    // #fff8e7. Cream is a pale tint, never mustard/yellow.
+    out = out.replace(/#([0-9a-f]{6})\b/gi, (m, hex) => {
+      const r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16),
+            b = parseInt(hex.slice(4,6),16);
+      return (r > 200 && g > 150 && b < 170 && r - b > 70 && g - b > 40)
+        ? cream.hex : m;
+    });
+    out = out.replace(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/gi,
+      (m, r, g, b) => (+r > 200 && +g > 150 && +b < 170 && r - b > 70)
+        ? cream.hex : m);
     out = out.replace(/\bbackground(?:-color)?\s*:\s*yellow\b/gi,
       "background:" + cream.hex);
   }
   const primary = (named || []).find((c) => c.name !== "cream" &&
     c.name !== "white" && c.hex);
-  if (primary) {
-    // Footer on the primary named colour, readable text — never a
-    // black footer with grey text outside the palette.
+  if (cream) {
+    // v82: footer ground returns to CREAM (blueprint), dark text —
+    // never green/black/yellow. Inline + stylesheet rules forced.
+    const ink = primary ? primary.hex : "#243126";
+    out = out.replace(/<footer\b([^>]*)>/i, (m, attrs) => {
+      const clean = String(attrs).replace(/\sstyle="[^"]*"/i, "");
+      return `<footer${clean} style="background:${cream.hex};color:${ink};padding:28px 22px">`;
+    });
+    out = out.replace(/(footer[^{]*\{[^}]*?)background(?:-color)?\s*:\s*[^;}]+/gi,
+      "$1background:" + cream.hex);
+    if (!out.includes("data-briefready-cream-footer"))
+      out = out.replace(/<\/head>/i,
+        `<style data-briefready-cream-footer>footer{background:${cream.hex}!important;color:${ink}!important}footer *{color:${ink}!important}</style></head>`);
+  } else if (primary) {
     out = out.replace(/<footer\b([^>]*)>/i, (m, attrs) => {
       const clean = String(attrs).replace(/\sstyle="[^"]*"/i, "");
       return `<footer${clean} style="background:${primary.hex};color:#fff;padding:28px 22px">`;
@@ -1200,7 +1220,7 @@ HARD RULES:
       html=_humanizeVisible(html);
       const rename=parseRename(instruction);
       const renamed=applyRenameAll(html, rename);
-      html=dedupeSections(stripInternalFacts(restoreDataImages(renamed.html, images), null));
+      html=ensureCreamHero(fixPaletteDrift(dedupeSections(stripInternalFacts(restoreDataImages(renamed.html, images), null)), coloursNamedIn(briefText)), coloursNamedIn(briefText));
       const usage=body.usage||{};
       return {html, meta:{mode:"edit", editInstruction:instruction,
         diffSimilarity:Math.round(stats.similarity*1000)/1000,

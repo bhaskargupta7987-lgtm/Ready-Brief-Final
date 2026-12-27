@@ -288,7 +288,7 @@ var state = {
   detectedArch:"", detectedVar:"", analyzed:false, briefText:"",
   answers:{}, answerRecords:[], originalBriefText:"", scannedAnswersKey:"[]",
   lastRescan:null, rescanCount:0,
-  known:{}, typos:[], approved:false, editingId:null, clarity:null, verdictId:"",
+  known:{}, typos:[], approved:false, editingId:null, clarity:null, exactClarity:null, verdictId:"",
   focusPoints:[], rejected:[], productImages:[], deepUsed:false, aiUsed:false,
   aiCriteria:null, lastSource:"", layoutComp:0, lastLayoutKey:"", runCount:0,
   lastLayoutComp:null, layoutRun:0,
@@ -1013,6 +1013,7 @@ function resetAnalysisToEmpty(keepError){
   state.scannedAnswersKey = "[]"; state.lastRescan = null; state.rescanCount = 0;
   state.known = {}; state.typos = [];
   state.approved = false; state.editingId = null; state.clarity = null;
+  state.exactClarity = null;
   state.focusPoints = []; state.rejected = [];
   state.aiUsed = false; state.deepUsed = false; state.aiCriteria = null;
   state.aiFlags = null;
@@ -1141,7 +1142,7 @@ var COLOR_DEFS = {
   "yellow":"#eab308","mustard":"#e3a008","gold":"#f2b705","lime":"#84cc16",
   "green":"#16a34a","emerald":"#059669","mint":"#25e6a3","olive":"#7d9b00",
   "brown":"#a34d12","bronze":"#c47b3a","copper":"#b87333","khaki":"#b3ac4e",
-  "beige":"#e6cb96","cream":"#ffe9ae","ivory":"#fffff0","white":"#ffffff",
+  "beige":"#e6cb96","cream":"#fff8e7","ivory":"#fffff0","white":"#ffffff",
   "silver":"#c0c0c0","grey":"#6b7280","gray":"#6b7280","charcoal":"#374151","black":"#111111"
 };
 var COLORS = Object.keys(COLOR_DEFS);
@@ -2501,11 +2502,13 @@ function renderPreviewPopup(){
   var thumb = $("previewPopupThumb"), frame = $("previewPopupFrame");
   if (thumb && frame){
     var showThumb = p.status === "ready" && !!p.html;
-    thumb.hidden = !showThumb;
-    if (showThumb && frame.dataset.thumbSig !== sig){
-      frame.dataset.thumbSig = sig;
+    var thumbSig = sig + "|" + String(p.html || "").length;
+    if (showThumb && frame.dataset.thumbSig !== thumbSig){
+      frame.dataset.thumbSig = thumbSig;
+      try{ frame.removeAttribute("loading"); }catch(e){}
       try{ frame.srcdoc = sanitizePreviewHtml(p.html) || ""; }catch(e){}
     }
+    thumb.hidden = !showThumb;
   }
   syncPreviewEditBox();
   /* Meta refreshes every timer tick while generating (elapsed).
@@ -2798,6 +2801,16 @@ function persistSavedBriefs(entries){
   try{ localStorage.removeItem(SAVED_BRIEFS_KEY); }catch(e){}
   return [];
 }
+function approvalStoredForVerdict(key){
+  try{
+    var raw = localStorage.getItem(key);
+    var obj = raw ? JSON.parse(raw) : null;
+    if (!obj || !state.approved) return null;
+    if (obj.verdictId && state.verdictId &&
+        obj.verdictId !== state.verdictId) return null;
+    return obj;
+  }catch(e){ return null; }
+}
 function verdictSnapshot(){
   if (!state.analyzed) return null;
   function clone(v){
@@ -2832,6 +2845,10 @@ function verdictSnapshot(){
     briefText: state.briefText || "",
     originalBriefText: state.originalBriefText || state.briefText || "",
     aiBrief: clone(state.aiBrief),
+    approvalRecord: clone(approvalStoredForVerdict(
+      "briefready-approval-record-v1")),
+    approvalBaseline: clone(approvalStoredForVerdict(
+      "briefready-approved-baseline-v1")),
     corrected: ($("corrected") || {}).value || ""
   };
 }
@@ -2859,6 +2876,7 @@ function updateSavedBriefSnapshot(){
   return !!saved;
 }
 function scheduleSavedSnapshotUpdate(){
+  if (state.__reopeningSnapshot) return;
   clearTimeout(savedSnapshotTimer);
   savedSnapshotTimer = setTimeout(updateSavedBriefSnapshot, 700);
 }
@@ -2872,7 +2890,8 @@ function reopenSavedBrief(entry, opts){
     toast("A debrief is already running — let it finish, or cancel it first.");
     return false;
   }
-  var snap = entry.snapshot;
+  var snap = JSON.parse(JSON.stringify(entry.snapshot));
+  state.__reopeningSnapshot = true;
   clearHiddenTranscript("reopen-saved");
   clearStaleWhatsAppStatus();
   resetAnalysisToEmpty();
@@ -2901,6 +2920,11 @@ function reopenSavedBrief(entry, opts){
   state.verdictId = snap.verdictId ||
     ("legacy-" + (entry.id || "") + "-" + (snap.clarity != null ? snap.clarity : ""));
   state.approved = !!snap.approved;
+  /* v82 exact round-trip: saved clarity/items/questions restore
+     byte-for-byte — no recompute, no sanitize mutation on reopen
+     (live v81: 97->100, unclear 4->3, questions 6->5). */
+  state.clarity = (snap.clarity != null) ? snap.clarity : null;
+  state.exactClarity = state.clarity;
   state.detectedArch = snap.detectedArch || "";
   state.detectedVar = snap.detectedVar || "";
   state.layoutComp = snap.layoutComp || 0;
@@ -2945,15 +2969,17 @@ function reopenSavedBrief(entry, opts){
     "Saved verdict reopened — no new AI call. Clarity, answers" +
     (state.approved ? " and client approval" : "") +
     " restored from Saved briefs on this device.";
-  state.items.confirmed = sanitizeColourItems(state.items.confirmed);
-  state.items = sanitizeStyleSplit(state.items,
-    state.originalBriefText || entry.prompt || "");
+  if (typeof window.__BRIEFREADY_RESTORE_APPROVAL__ === "function")
+    try{ window.__BRIEFREADY_RESTORE_APPROVAL__(state.verdictId,
+      snap.approvalRecord || null, snap.approvalBaseline || null,
+      state.approved); }catch(e){}
   renderXray();
   renderCats();
   renderSuggestions();
   refreshCorrected();
   renderGate();
   renderPreview(true);
+  state.__reopeningSnapshot = false;
   refreshApprovalScopeSoon("reopen");
   if (!opts.quiet){
     var verdict = $("verdict");
@@ -3663,10 +3689,8 @@ function requestAiPreview(opts){
       usedBits.push(p.meta.referencesUsed > 1
         ? p.meta.referencesUsed + " reference sites used as inspiration"
         : "reference blocks recreated with blank boxes");
-    toast("Preview is ready" +
-      (usedBits.length ? " \u2014 " + usedBits.join(" \u00b7 ") : "") +
-      (savedOk ? ", saved in Saved briefs below" : "") +
-      " \u2014 press See preview in the popup (bottom right) to open it in a new tab.");
+    /* v82: no duplicate toast — the popup (with thumbnail) is the
+       single "Preview is ready" notice. */
   }).catch(function(err){
     if (runId !== previewRunId) return;
     stopPreviewTimer();
@@ -3912,7 +3936,8 @@ function findItem(id){
   return null;
 }
 function updateScore(){
-  state.clarity = computeClarity();
+  state.clarity = (typeof state.exactClarity === "number")
+    ? state.exactClarity : computeClarity();
   var score = state.clarity;
   if (score === null){
     $("scoreVal").textContent = "\u2013"; $("scoreFill").style.width = "0%";
@@ -7461,6 +7486,11 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
   }
   state.known = {};
   state.approved = false; state.editingId = null;
+  if (!isRescan){
+    state.exactClarity = null;
+    if (typeof window.__BRIEFREADY_FORCE_CLEAR_APPROVAL__ === "function")
+      try{ window.__BRIEFREADY_FORCE_CLEAR_APPROVAL__("debrief-applied"); }catch(e){}
+  }
   /* v81: every FRESH debrief is a NEW verdict identity. An approval
      binds to the verdictId it was imported on — re-debriefing the
      same brief text can never resurrect an old sign-off. A rescan
@@ -8051,7 +8081,15 @@ function analyzeWithLoading(opts){
   }
   analyseInFlight = true;
   window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
-  if (!opts.isRescan) refreshApprovalScopeSoon("debrief-start");
+  if (!opts.isRescan){
+    /* v82: unconditional — no matching logic, every fresh debrief
+       starts with approval/baseline/scope cleared (archived to
+       history for its own saved verdict). Rescan keeps approval. */
+    state.exactClarity = null;
+    if (typeof window.__BRIEFREADY_FORCE_CLEAR_APPROVAL__ === "function")
+      try{ window.__BRIEFREADY_FORCE_CLEAR_APPROVAL__("debrief-start"); }catch(e){}
+    refreshApprovalScopeSoon("debrief-start");
+  }
   $("analyzeBtn").disabled = true;
   var runId = ++analyseRunId;
   hideAnalysing(); /* clear any stale analysing screen */
@@ -8342,6 +8380,16 @@ function onManualOverride(){
 $("archSel").addEventListener("change", onManualOverride);
 $("varSel").addEventListener("change", onManualOverride);
 $("analyzeBtn").addEventListener("click", analyzeWithLoading);
+/* v82: exact saved clarity holds only until the user edits/ticks/
+   answers — then clarity recomputes live again. */
+["verdict","ask"].forEach(function(id){
+  var sec = $(id); if (!sec) return;
+  ["change","input"].forEach(function(ev){
+    sec.addEventListener(ev, function(){
+      if (!state.__reopeningSnapshot) state.exactClarity = null;
+    }, true);
+  });
+});
 /* v76 two clears, side by side:
    - "Clear (prompt only)" (left): ONLY the prompt box + any hidden
      voice transcript. Attachments, references, client name, voice

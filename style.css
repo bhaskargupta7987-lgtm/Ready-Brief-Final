@@ -2782,3 +2782,13 @@ body.client-approval-mode main.wrap{display:block}
 @media (prefers-reduced-motion:reduce){
   .ticker-track{animation:none}
 }
+
+/* v79 judge fixes: placeholders must never read as real content;
+   the completed/cancelled progress modal leaves no leftover. */
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.72;font-style:italic}
+textarea#brief::placeholder{color:var(--muted);opacity:.72;font-style:italic}
+.analysing[hidden]{display:none!important}
+.analysing:not(.show){visibility:hidden}
+.analysing.show{visibility:visible}
+#clearPromptBtn:disabled,#clearBtn:disabled{opacity:.45;cursor:not-allowed;background:transparent;color:var(--muted)}
+#clearPromptBtn:disabled:hover,#clearBtn:disabled:hover{background:transparent;color:var(--muted);border-color:var(--line)}

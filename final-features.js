@@ -169,6 +169,46 @@
   function normQ(q) {
     return String(q || "").toLowerCase().replace(/\s+/g, " ").trim();
   }
+  /* v79 scope dedupe: the AI/local diff can list one change twice
+     (paraphrased), and re-adding scope items must not duplicate a
+     question already in Ask. Compare content words, prefixes and
+     the scope-question template stripped. */
+  function scopeCanonText(t) {
+    return String(t || "")
+      .replace(/^(new|changed|contradiction) after approval:\s*/i, "")
+      .replace(/^after approval you asked:\s*[\u201c"]?/i, "")
+      .replace(/[\u201d"]?\s*\u2014 is this in scope.*$/i, "")
+      .toLowerCase().replace(/[^a-z0-9\u0900-\u097f\s]/g, " ")
+      .replace(/\s+/g, " ").trim();
+  }
+  function scopeTextDuplicate(a, b) {
+    var ca = scopeCanonText(a), cb = scopeCanonText(b);
+    if (!ca || !cb) return false;
+    if (ca === cb) return true;
+    var wa = scopeTokens(ca), wb = scopeTokens(cb);
+    if (wa.length < 2 || wb.length < 2) return false;
+    var setB = {}; wb.forEach(function (w) { setB[w] = true; });
+    var common = wa.filter(function (w) { return setB[w]; }).length;
+    var jaccard = common / (wa.length + wb.length - common);
+    var containment = common / Math.min(wa.length, wb.length);
+    return jaccard >= 0.6 || (containment >= 0.85 && common >= 3);
+  }
+  function dedupeScopeItems(items) {
+    var severity = { CONTRADICTION: 3, CHANGED: 2, NEW: 1, SAME: 0 };
+    var out = [];
+    (items || []).forEach(function (it) {
+      if (!it || !it.text) return;
+      for (var i = 0; i < out.length; i++) {
+        if (scopeTextDuplicate(out[i].text, it.text)) {
+          if ((severity[it.type] || 0) > (severity[out[i].type] || 0))
+            out[i] = it;
+          return;
+        }
+      }
+      out.push(it);
+    });
+    return out;
+  }
   /* Raw keys never reach the client: reuse script.js humanizers. */
   function humanText(t) {
     if (typeof displayText === "function")
@@ -873,7 +913,7 @@
   }
 
   /* ---------------- approval: generate link ---------------- */
-  var lastApprovalLink = "";
+  var lastApprovalLink = "", lastApprovalLinkFor = "";
 
   function openQuestionList() {
     if (typeof openQuestions === "function")
@@ -926,6 +966,7 @@
     return encodePayload(payload).then(function (token) {
       var link = pageBaseUrl() + "#approve=" + token;
       lastApprovalLink = link;
+      lastApprovalLinkFor = briefFingerprint(payload.brief);
       setLinkOut("approvalLinkOut", link);
       setWaLink("waApprovalLink",
         "Hi" + (payload.clientName ? " " + payload.clientName : "") +
@@ -1032,14 +1073,14 @@
     }
     hideIntro();
     wrap.hidden = false;
-    var seenQ = {};
-    var questions = (payload.questions || []).slice().sort(function (a, b) {
+    var sortedQ = (payload.questions || []).slice().sort(function (a, b) {
       return (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1);
-    }).filter(function (q) {
-      var k = normQ(q && q.q).replace(/[^a-z0-9\u0900-\u097f]+/g, " ").trim();
-      if (!k || seenQ[k]) return false;
-      seenQ[k] = true; return true;
     });
+    /* v79: same dedupe as Ask (topic + paraphrase), so an old link
+       with duplicate questions still shows each ask once. */
+    var questions = (typeof root.__BRIEFREADY_DEDUPE_QUESTIONS__ === "function")
+      ? root.__BRIEFREADY_DEDUPE_QUESTIONS__(sortedQ)
+      : sortedQ;
     body.innerHTML =
       "<div class=\"ca-hero\">" +
         "<p class=\"ca-eyebrow\">BriefReady · client approval</p>" +
@@ -1079,7 +1120,7 @@
               escHtml(humanQuestion(q.q)) + "</label>" +
               "<input type=\"text\" id=\"clientAnswer" + i +
               "\" data-client-answer=\"" + i +
-              "\" placeholder=\"Your answer…\" autocomplete=\"off\"></div>";
+              "\" placeholder=\"Type your answer here…\" autocomplete=\"off\"></div>";
           }).join("") + "</section>"
         : "<section class=\"ca-card ca-questions\"><p class=\"ca-no-q\">" +
           "No open questions — just approve below.</p></section>") +
@@ -1087,7 +1128,7 @@
         "<h4><span class=\"ca-chip\" aria-hidden=\"true\">✓</span>Your approval</h4>" +
         "<label class=\"ca-name-label\" for=\"clientApproverName\">Your name</label>" +
         "<input type=\"text\" id=\"clientApproverName\" " +
-          "autocomplete=\"name\" placeholder=\"e.g. Rahul Sharma\">" +
+          "autocomplete=\"name\" placeholder=\"Type your name here (e.g. Rahul Sharma)\">" +
         "<label class=\"ca-check\" for=\"clientApproveCheck\">" +
           "<input type=\"checkbox\" id=\"clientApproveCheck\">" +
           "<span>I confirm the brief above is correct and approve " +
@@ -1297,15 +1338,29 @@
     updateScopeBaselineNote();
     if (changed && reason !== "hash-verified") {
       /* Stale artefacts of the previous brief never linger as
-         current: old approval link, old scope result. */
-      lastApprovalLink = "";
-      setLinkOut("approvalLinkOut", "");
-      var wa = el("waApprovalLink");
-      if (wa && wa.dataset) delete wa.dataset.waUrl;
+         current: old approval link, old scope result. v79: a link
+         generated for THIS brief survives its own approval import
+         (Copy link must not go blank/disabled after import). */
+      var currentFp = scope.hasCurrent
+        ? briefFingerprint(currentBriefText()) : "";
+      var keepLink = !!(lastApprovalLink && lastApprovalLinkFor &&
+                        lastApprovalLinkFor === currentFp);
+      if (!keepLink) {
+        lastApprovalLink = ""; lastApprovalLinkFor = "";
+        setLinkOut("approvalLinkOut", "");
+        var wa = el("waApprovalLink");
+        if (wa && wa.dataset) delete wa.dataset.waUrl;
+      }
       lastScopeResult = null;
       var sr = el("scopeResult");
       if (sr) sr.innerHTML = "";
-      if (scope.hasCurrent && !scope.recordForCurrent)
+      if (scope.hasCurrent && scope.recordForCurrent)
+        setText("approvalNote2", keepLink
+          ? "Client approval recorded for this brief \u2713 \u2014 Copy link " +
+            "still copies its approval link; Regenerate makes a fresh one."
+          : "Client approval recorded for this brief \u2713 \u2014 no link " +
+            "is stored here, so Create + copy link makes a fresh one.");
+      else if (scope.hasCurrent && !scope.recordForCurrent)
         setText("approvalNote2",
           "No approval for this brief yet \u2014 create its client " +
           "approval link above. Any saved approval below belongs to " +
@@ -1487,12 +1542,17 @@
       if (typeof root.__BRIEFREADY_UPDATE_SAVED_SNAPSHOT__ === "function")
         safe(function () { root.__BRIEFREADY_UPDATE_SAVED_SNAPSHOT__(); });
       setText("approvalNote2",
-        status === "approved"
+        (status === "approved"
           ? "Approved by " + payload.approver + " ✓ — baseline saved for the scope-creep guard right below the approval box."
           : "Approval recorded as pending — " + humanStatus(status) + ". " +
             (status === "pending-clarity"
               ? "Rescan verdict with the answers to re-score clarity."
-              : "Debrief the loaded brief, then Rescan verdict with the answers."));
+              : "Debrief the loaded brief, then Rescan verdict with the answers.")) +
+        (lastApprovalLink
+          ? " Copy link above still copies this brief’s approval link."
+          : (st && st.analyzed)
+            ? " No link is stored here — Create + copy link above makes a fresh one."
+            : " Debrief the loaded brief first — then Create + copy link above makes a fresh one."));
       var box = el("approvalRecord");
       if (box) safe(function () {
         box.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1977,7 +2037,7 @@ var msg = note || "Voice removed ✓";
     stopRecordTimer();
     setRecordUi(false);
     clearVoiceSilent();
-    lastApprovalLink = "";
+    lastApprovalLink = ""; lastApprovalLinkFor = "";
     lastScopeResult = null;
     ["approvalLinkOut", "importApprovalText", "scopeInput"]
       .forEach(function (id) {
@@ -2434,6 +2494,17 @@ setIntake("Recording… " + t);
     return false;
   }
   function renderScopeResult(result, fallbackReason) {
+    var beforeCount = (result.items || []).length;
+    result.items = dedupeScopeItems(result.items || []);
+    if (result.items.length < beforeCount) {
+      var c = { NEW: 0, CHANGED: 0, SAME: 0, CONTRADICTION: 0 };
+      result.items.forEach(function (i) { c[i.type]++; });
+      result.counts = c;
+      result.summary = c.NEW + " new \u00b7 " + c.CHANGED + " changed \u00b7 " +
+        c.CONTRADICTION + " contradiction" +
+        (c.CONTRADICTION === 1 ? "" : "s") + " \u00b7 " + c.SAME +
+        " already approved (duplicate items merged)";
+    }
     lastScopeResult = result;
     var box = el("scopeResult");
     if (!box) return;
@@ -2504,19 +2575,23 @@ setIntake("Recording… " + t);
         if (typeof i.id === "number" && i.id > maxId) maxId = i.id;
       });
     });
-    var existing = {};
+    var existingTexts = [];
     st.items.missing.concat(st.items.unclear).forEach(function (i) {
-      existing[normQ(i.text)] = true;
+      existingTexts.push(i.text || "");
+      if (i.q) existingTexts.push(i.q);
     });
     var added = 0;
-    lastScopeResult.items
+    dedupeScopeItems(lastScopeResult.items)
       .filter(function (i) { return i.type !== "SAME"; })
       .forEach(function (i, n) {
         var text = (i.type === "CONTRADICTION" ? "Contradiction after approval: "
                   : i.type === "CHANGED" ? "Changed after approval: "
                   : "New after approval: ") + i.text;
-        if (existing[normQ(text)]) return;
-        existing[normQ(text)] = true;
+        if (existingTexts.some(function (t) {
+              return scopeTextDuplicate(t, i.text) ||
+                     scopeTextDuplicate(t, text);
+            })) return;
+        existingTexts.push(text);
         st.items.missing.push({
           id: ++maxId,
           text: text,
@@ -2680,11 +2755,28 @@ setIntake("Recording… " + t);
     on("genApprovalBtn", "click", function () { generateApprovalLink(); });
     on("copyApprovalBtn", "click", function () {
       var link = lastApprovalLink || getValue("approvalLinkOut").trim();
-      if (!link || link.indexOf("#approve=") === -1) {
-        sayError("Generate the approval link first, then copy it.");
+      if (link && link.indexOf("#approve=") !== -1) {
+        copyOwn(link, "Approval link copied ✓ — send it to the client.");
         return;
       }
-      copyOwn(link, "Approval link copied ✓ — send it to the client.");
+      /* v79: after an approval import (or a reload) no link may be
+         stored — Copy is never a dead end. It clearly creates a
+         fresh link for the debriefed brief, then copies it. */
+      var st = (typeof state !== "undefined") ? state : null;
+      if (!st || !st.analyzed) {
+        sayError("Debrief a brief first — then Create + copy link " +
+                 "makes its client approval link.");
+        return;
+      }
+      if (pendingNewBriefText()) {
+        sayError("Debrief the new prompt first — then Create + copy " +
+                 "link makes its client approval link.");
+        return;
+      }
+      generateApprovalLink().then(function (fresh) {
+        if (fresh)
+          copyOwn(fresh, "Fresh approval link created + copied ✓ — send it to the client.");
+      });
     });
     on("waApprovalLink", "click", function (e) {
       var node = el("waApprovalLink");
@@ -2738,10 +2830,23 @@ setIntake("Recording… " + t);
     if (copyBtn) {
       var hasLink = Boolean(lastApprovalLink) ||
         getValue("approvalLinkOut").trim().indexOf("#approve=") !== -1;
+      var canCreate = hasDebrief && !pendingNewBriefText();
       copyBtn.disabled = false;
       copyBtn.removeAttribute("disabled");
-      copyBtn.setAttribute("aria-disabled", hasLink ? "false" : "true");
-      copyBtn.classList.toggle("is-ready", hasLink);
+      copyBtn.textContent = hasLink ? "Copy link"
+        : canCreate ? "Create + copy link" : "Copy link";
+      copyBtn.title = hasLink
+        ? "Copy this brief\u2019s client approval link"
+        : canCreate
+          ? "No link stored here \u2014 create a fresh approval link and copy it"
+          : "Debrief a brief first \u2014 then this creates + copies its approval link";
+      copyBtn.setAttribute("aria-disabled",
+        (hasLink || canCreate) ? "false" : "true");
+      copyBtn.classList.toggle("is-ready", hasLink || canCreate);
+      if (gen && !gen.dataset.busy)
+        gen.textContent = (hasLink || scopeNow.recordForCurrent)
+          ? "Regenerate client approval link"
+          : "Create client approval link";
     }
     var base = null;
     try { base = getBaseline(); } catch (e) { base = null; }
@@ -2782,7 +2887,7 @@ setIntake("Recording… " + t);
        fresh load. Saved briefs, the approval record and the approved
        baseline are device history and stay. Share-target text and
        #approve=/#approved= links are handled AFTER this, below. */
-    lastApprovalLink = "";
+    lastApprovalLink = ""; lastApprovalLinkFor = "";
     lastScopeResult = null;
     ["approvalLinkOut", "importApprovalText", "scopeInput"].forEach(function (id) {
       var n = el(id);
@@ -2816,7 +2921,7 @@ setIntake("Recording… " + t);
         setRecordUi(false);
         if (micWanted) stopMic();
         clearVoiceSilent();
-        lastApprovalLink = "";
+        lastApprovalLink = ""; lastApprovalLinkFor = "";
         ["approvalLinkOut", "importApprovalText", "scopeInput"]
           .forEach(function (id) {
             var n = el(id);

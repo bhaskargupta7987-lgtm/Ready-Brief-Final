@@ -306,6 +306,42 @@ var MAX_LOGO_PRODUCT_IMAGES = 3;
 var MAX_REFERENCE_IMAGES = 4;
 var MAX_REFERENCE_LINKS = 4;
 var ESSENTIALS = ["logo","title","purpose","pages","date","budget"];
+/* v79: run numbers are unique + sequential across reloads (live v78
+   showed duplicate "Run #1" labels because the counter was in-memory
+   only). Persisted counter, seeded from any saved run numbers. */
+var RUN_COUNTER_KEY = "briefready-run-counter-v1";
+function storedRunCounter(){
+  try{
+    var n = parseInt(localStorage.getItem(RUN_COUNTER_KEY) || "0", 10);
+    return (isFinite(n) && n > 0) ? n : 0;
+  }catch(e){ return 0; }
+}
+function noteRunNo(n){
+  n = Number(n) || 0;
+  if (n > (state.runCount || 0)) state.runCount = n;
+  if (n > storedRunCounter()){
+    try{ localStorage.setItem(RUN_COUNTER_KEY, String(n)); }catch(e){}
+  }
+}
+function maxSavedRunNo(){
+  var max = 0;
+  try{
+    (typeof loadSavedBriefs === "function" ? loadSavedBriefs() : [])
+      .forEach(function(e){
+        if (Number(e.runNo) > max) max = Number(e.runNo);
+        (e.history || []).forEach(function(h){
+          if (Number(h.runNo) > max) max = Number(h.runNo);
+        });
+      });
+  }catch(e){}
+  return max;
+}
+function allocateRunNo(){
+  var next = Math.max(state.runCount || 0, storedRunCounter(),
+                      maxSavedRunNo()) + 1;
+  noteRunNo(next);
+  return next;
+}
 var uid = 0;
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
@@ -795,6 +831,55 @@ function refreshApprovalScopeSoon(reason){
   if (window.requestAnimationFrame) requestAnimationFrame(go);
   setTimeout(go, 0);
 }
+/* v79: a stale "Cleaned … ✓" intake success must not survive a new
+   brief identity (sample / typing / saved load / reopen). Only that
+   success line is reset; live voice/recording status is untouched. */
+function clearStaleWhatsAppStatus(){
+  var el = $("intakeStatus");
+  if (!el) return;
+  if (/^Cleaned\b|characters of message text added|^Brief cleaned\b|WhatsApp (messages cleaned|paste cleaned)/i
+        .test(el.textContent || ""))
+    el.textContent = "Choose an input above.";
+}
+window.__BRIEFREADY_CLEAR_STALE_WHATSAPP__ = clearStaleWhatsAppStatus;
+/* v79 clear naming + disabled state: "Clear prompt" (prompt only) vs
+   "Clear everything" (whole session), each disabled when it would
+   clear nothing. Saved briefs/theme are device history, not session
+   entries, so they never enable Clear everything by themselves. */
+function syncClearButtons(){
+  var promptBtn = $("clearPromptBtn"), allBtn = $("clearBtn");
+  var boxText = ($("brief") && $("brief").value.trim()) || "";
+  var hasPrompt = !!boxText || !!hiddenTranscriptText();
+  var hasSession = hasPrompt || state.analyzed ||
+    !!(($("clientName") && $("clientName").value.trim())) ||
+    !!((state.productImages || []).length) ||
+    !!(typeof refs !== "undefined" && refs && refs.length) ||
+    !!(($("linkInput") && $("linkInput").value.trim())) ||
+    !!(($("approvalLinkOut") && $("approvalLinkOut").value.trim())) ||
+    !!(($("importApprovalText") && $("importApprovalText").value.trim())) ||
+    !!(($("scopeInput") && $("scopeInput").value.trim())) ||
+    !!(($("scopeResult") && $("scopeResult").innerHTML.trim())) ||
+    !!(($("voiceChip") && !$("voiceChip").hidden)) ||
+    !!(($("voicePlayer") && !$("voicePlayer").hidden)) ||
+    !!(($("previewEditInput") && $("previewEditInput").value.trim())) ||
+    !!(($("savedSearch") && $("savedSearch").value.trim())) ||
+    (state.answerRecords && state.answerRecords.length > 0);
+  if (promptBtn){
+    promptBtn.textContent = "Clear prompt";
+    promptBtn.disabled = !hasPrompt;
+    promptBtn.title = hasPrompt
+      ? "Clear prompt: only the prompt box and any hidden voice transcript — attachments, references, verdict, preview and answers stay"
+      : "Clear prompt: the prompt box is already empty (nothing to clear)";
+  }
+  if (allBtn){
+    allBtn.textContent = "Clear everything";
+    allBtn.disabled = !hasSession;
+    allBtn.title = hasSession
+      ? "Clear everything in this session — prompt, client name, attachments, references, voice, verdict, preview, answers, approval and scope text. Saved briefs and theme stay."
+      : "Clear everything: this session is already empty (nothing to clear)";
+  }
+}
+window.__BRIEFREADY_SYNC_CLEAR_BUTTONS__ = syncClearButtons;
 function clearHiddenTranscript(reason){
   try{
     var fn = window.__BRIEFREADY_CLEAR_HIDDEN_TRANSCRIPT__;
@@ -844,8 +929,7 @@ function renderGate(){
       " · " + res.stats.words + " words"
     : text.length.toLocaleString() + " / " +
       MAX_BRIEF_CHARS.toLocaleString() + " characters · " + res.stats.words + " words";
-  var clearBtnEl = $("clearBtn");
-  if (clearBtnEl) clearBtnEl.textContent = "Clear";
+  syncClearButtons();
   var short = {length:"Length", words:"Words", meaningful:"Meaning", recognized:"Recognised"};
   $("gateRows").innerHTML = res.gates.map(function(g){
     var pct = Math.min(100, Math.round(g.value / g.target * 100));
@@ -986,6 +1070,7 @@ function renderDemos(){
          for the user to keep, change or remove before debriefing. */
       if (state.analyzed) resetAnalysisToEmpty();
       clearHiddenTranscript("sample");
+      clearStaleWhatsAppStatus();
       var briefBox = $("brief");
       briefBox.value = d.prompt;
       window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
@@ -1360,22 +1445,95 @@ function gateHeaderLine(){
 }
 
 /* ============ Prioritised questions + answers + approval ============ */
+/* v79 question dedupe (Ask + approval + handoff + client view):
+   the AI can ask one thing three ways (unknowns + missing +
+   questions), e.g. two budget/deadline/logo asks with different
+   wording. Exact-text dedupe was not enough. A question is a
+   duplicate when the normalized text matches, OR both carry the
+   same singular topic key (budget, deadline, logo, pages, title,
+   purpose, audience, content, reference, site type, style), OR
+   the topic is detected from the wording itself, OR the content
+   words overlap strongly (paraphrase). Distinct sub-questions
+   (menu prices vs membership prices) keep distinct keys/words
+   and survive. Must-ask copy wins; ties keep the fuller wording. */
+var SINGULAR_QUESTION_KEYS = ["logo","title","purpose","pages","date",
+  "budget","audience","content","reference","site-type","style"];
+function questionTopicKey(it){
+  var key = String((it && it.key) || "").toLowerCase()
+    .replace(/^(vague|scope|item|answer)-/, "").trim();
+  if (SINGULAR_QUESTION_KEYS.indexOf(key) !== -1) return key;
+  var q = " " + String((it && (it.q || it.text)) || "").toLowerCase() + " ";
+  if (/\bbudget\b|kharcha kitna|kitna kharcha/.test(q)) return "budget";
+  if (/\bdeadline\b|exact date|by what date|kab tak (chahiye|live|ready)|launch date/.test(q)) return "date";
+  if (/\blogo\b/.test(q) && /(ready|file|provide|bhej|attach|hai kya|available)/.test(q)) return "logo";
+  if (/(which|what|kaun se|kaunsi) pages?\b|page list|pages? (chahiye|honge|rakhein)/.test(q)) return "pages";
+  if (/(business|site|cafe|restaurant|shop|gym) (ka )?name\b|naam kya|exact name|business name|site name/.test(q)) return "title";
+  if (/\bpurpose\b|main goal|primary goal|kis liye (hai|chahiye)|goal kya/.test(q)) return "purpose";
+  if (/target audience|audience kaun|kis ke liye|customers? kaun/.test(q)) return "audience";
+  if (/reference (site|link)|inspiration|example site|koi site.*pasand/.test(q)) return "reference";
+  if (/site type|business type|kis type ki (website|site)/.test(q)) return "site-type";
+  if (/style direction|design style|look and feel|style kaisa/.test(q)) return "style";
+  if (/(text|photos?|content).*(provide|ready|bhej|doge|milega)|content.*(ready|provide)/.test(q)) return "content";
+  return "";
+}
+function questionContentWords(q){
+  var stop = {the:1,a:1,an:1,and:1,or:1,of:1,to:1,for:1,in:1,on:1,is:1,
+    are:1,what:1,which:1,please:1,confirm:1,could:1,you:1,your:1,we:1,
+    do:1,does:1,will:1,should:1,hai:1,hain:1,kya:1,kitna:1,kitni:1,
+    kab:1,kaun:1,kar:1,karo:1,ke:1,ka:1,ki:1,mein:1,me:1,se:1,bhi:1,
+    chahiye:1,rakhein:1,rakhna:1,batao:1,batayein:1,dena:1,dijiye:1};
+  var seen = {}, out = [];
+  String(q || "").toLowerCase().replace(/[^a-z0-9\u0900-\u097f\s]/g, " ")
+    .split(/\s+/).forEach(function(w){
+      if (!w || w.length < 3 || stop[w]) return;
+      var stem = w.replace(/(ing|edly|ed|es|s)$/, function(m, suf, off){
+        return off >= 3 ? "" : m; });
+      if (stem.length < 3 || seen[stem]) return;
+      seen[stem] = true; out.push(stem);
+    });
+  return out;
+}
+function questionsAreDuplicates(a, b){
+  var qa = String((a && (a.q || a.text)) || ""), qb = String((b && (b.q || b.text)) || "");
+  var na = qa.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").replace(/\s+/g, " ").trim();
+  var nb = qb.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (na && na === nb) return true;
+  var ka = questionTopicKey(a), kb = questionTopicKey(b);
+  if (ka && kb && ka === kb) return true;
+  var wa = questionContentWords(qa), wb = questionContentWords(qb);
+  if (wa.length < 2 || wb.length < 2) return false;
+  var setB = {}; wb.forEach(function(w){ setB[w] = true; });
+  var common = wa.filter(function(w){ return setB[w]; }).length;
+  var jaccard = common / (wa.length + wb.length - common);
+  var containment = common / Math.min(wa.length, wb.length);
+  return jaccard >= 0.55 || (containment >= 0.8 && common >= 3);
+}
+function dedupeQuestionItems(items){
+  var out = [];
+  (items || []).forEach(function(it){
+    if (!it || !(it.q || it.text)) return;
+    for (var i = 0; i < out.length; i++){
+      if (questionsAreDuplicates(out[i], it)){
+        /* Keep the fuller wording at the same priority. */
+        var keptQ = String(out[i].q || out[i].text || "");
+        var newQ = String(it.q || it.text || "");
+        if (out[i].priority === it.priority && newQ.length > keptQ.length)
+          out[i] = it;
+        return;
+      }
+    }
+    out.push(it);
+  });
+  return out;
+}
+window.__BRIEFREADY_DEDUPE_QUESTIONS__ = dedupeQuestionItems;
 function openQuestions(){
   var sorted = state.items.unclear.concat(state.items.missing)
     .filter(function(i){ return !i.done && !i.noAsk && i.q; })
     .sort(function(a, b){
       return (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1);
     });
-  /* Dedupe: AI + local essentials can ask the same thing twice
-     (punctuation/case variants too). Keep the Must-ask copy. */
-  var seenQ = {}, out = [];
-  sorted.forEach(function(i){
-    var k = String(i.q).toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ")
-      .replace(/\s+/g, " ").trim();
-    if (!k || seenQ[k]) return;
-    seenQ[k] = true; out.push(i);
-  });
-  return out;
+  return dedupeQuestionItems(sorted);
 }
 /* ============ Answers on record + Rescan verdict ============
    Every saved answer stays visible below the open questions (editable).
@@ -1650,7 +1808,7 @@ function renderQuestions(){
       '<span class="prio ' + (must ? "prio-must" : "prio-should") + '">' + (must ? "Must ask" : "Should ask") + '</span>' +
       '<p>' + esc(displayQuestion(it.q)) + '</p>' +
       '<div class="q-answer">' +
-        '<input type="text" autocomplete="off" data-answer-for="' + it.id + '" placeholder="Client\'s answer\u2026" aria-label="Answer: ' + esc(it.q) + '">' +
+        '<input type="text" autocomplete="off" data-answer-for="' + it.id + '" placeholder="Type the client\'s answer here\u2026" aria-label="Answer: ' + esc(it.q) + '">' +
         '<button type="button" data-save-answer="' + it.id + '">Save</button>' +
       '</div></div>';
   }).join("");
@@ -2175,17 +2333,8 @@ function sanitizePreviewHtml(raw){
   if (doc.head) doc.head.insertBefore(csp, doc.head.firstChild);
   return "<!doctype html>\n" + doc.documentElement.outerHTML;
 }
-function fmtCredits(v){
-  if (v == null || v === "" || !isFinite(Number(v))) return "";
-  var n = Number(v);
-  var t = n < 0.01 ? n.toFixed(6) : n < 1 ? n.toFixed(4) : n.toFixed(3);
-  return t.replace(/0+$/, "").replace(/\.$/, "") + " credits";
-}
-function previewCostText(){
-  var p = previewState();
-  if (!p.meta) return "";
-  return fmtCredits(p.meta.creditsSpent != null ? p.meta.creditsSpent : p.meta.costUsd);
-}
+/* v79: model name / cost / credits NEVER reach the preview popup
+   (or any user-visible label). They stay in the API meta only. */
 function previewLabel(){
   var p = previewState();
   if (!state.analyzed)
@@ -2199,11 +2348,9 @@ function previewLabel(){
       " of 3 · run #" + (p.runNo || state.layoutRun || "") +
       (p.redesigns ? " · redesign " + p.redesigns : "") + " — fresh design, no saved template";
   if (p.status === "ready"){
-    var cost = previewCostText();
     return "AI-designed preview · run #" + p.runNo +
       (p.redesigns ? " · redesign " + p.redesigns : "") +
-      " — fresh every debrief" + (cost ? " · preview cost " + cost : "") +
-      (p.meta && p.meta.model ? " · " + p.meta.model : "");
+      " — fresh every debrief";
   }
   if (p.status === "error" && p.blocked)
     return "Preview not generated — no confirmed facts to design from · run #" +
@@ -2246,11 +2393,10 @@ function renderPreviewPopup(){
     if (typeof syncHandoffBtn === "function") syncHandoffBtn();
     return;
   }
-  var cost = previewCostText();
   var sig = previewPopupKey() + "|" + (p.attempt || 1) + "|" +
     (p.blocked ? "blocked" : "") + "|" +
     (p.retrying ? "retry" : "") + "|" + (state.previewStale ? "stale" : "") +
-    "|" + (p.error || "") + "|" + cost + "|" + (p.savedToBriefs ? "saved" : "") +
+    "|" + (p.error || "") + "|" + (p.savedToBriefs ? "saved" : "") +
     "|" + (p.meta && p.meta.logoEmbedded ? "logo" : "") +
     "|" + ((p.meta && p.meta.namedColours) || []).join(",") +
     "|" + (p.editing ? "editing" : "") + "|v" + ((p.versions || []).length) +
@@ -2292,7 +2438,7 @@ function renderPreviewPopup(){
             : "AI is designing a brand-new preview from your debrief — no saved template. Your debrief is ready; keep reading, this stays here.")
       : p.status === "ready"
         ? (state.previewStale
-            ? "Things changed since this preview (answers, approval or references). See preview opens the current design in a new tab — Redesign updates it (uses credits)."
+            ? "Things changed since this preview (answers, approval or references). See preview opens the current design in a new tab — Redesign updates it fresh."
             : "Designed by AI from your debrief — a fresh design, no saved template. See preview opens it in a new tab." +
               (p.meta && p.meta.logoEmbedded ? " Your attached logo is embedded in the header." : "") +
               (p.meta && p.meta.productsEmbedded
@@ -2318,18 +2464,16 @@ function renderPreviewPopup(){
     $("previewPopupRetry").hidden = p.status !== "error" || !!p.blocked;
   }
   syncPreviewEditBox();
-  /* Meta refreshes every timer tick while generating (elapsed), and
-     shows cost/model once ready. */
+  /* Meta refreshes every timer tick while generating (elapsed).
+     Ready shows architecture only — never model/cost/credits. */
   $("previewPopupMeta").textContent =
     p.status === "loading"
       ? "Attempt " + (p.attempt || 1) + " of 3 · " + previewElapsedText()
       : p.status === "ready"
         ? ("Fresh every debrief" +
-           (p.meta && p.meta.architecture ? " · " + p.meta.architecture : "") +
-           (cost ? " · preview cost " + cost : "") +
-           (p.meta && p.meta.model ? " · " + p.meta.model : ""))
+           (p.meta && p.meta.architecture ? " · " + p.meta.architecture : ""))
         : p.blocked
-          ? "No preview call was made — no credits used"
+          ? "No preview call was made"
           : "No saved template was substituted";
   if (typeof syncHandoffBtn === "function") syncHandoffBtn();
 }
@@ -2679,6 +2823,7 @@ function reopenSavedBrief(entry, opts){
   }
   var snap = entry.snapshot;
   clearHiddenTranscript("reopen-saved");
+  clearStaleWhatsAppStatus();
   resetAnalysisToEmpty();
   state.items = {
     confirmed: (snap.items.confirmed || []).slice(),
@@ -2708,7 +2853,9 @@ function reopenSavedBrief(entry, opts){
   state.layoutComp = snap.layoutComp || 0;
   state.lastLayoutKey = snap.lastLayoutKey || "";
   state.layoutRun = snap.layoutRun || entry.runNo || 0;
-  state.runCount = Math.max(state.runCount || 0, snap.runCount || 0);
+  state.runCount = Math.max(state.runCount || 0, snap.runCount || 0,
+                            entry.runNo || 0);
+  noteRunNo(state.runCount);
   state.suggestions = snap.suggestions || [];
   state.addedSuggestions = snap.addedSuggestions || [];
   state.scannedAnswersKey = snap.scannedAnswersKey || "[]";
@@ -2798,7 +2945,7 @@ function saveCurrentBriefPreview(){
               previewHtml:String(p.html)};
   if (sameRun && history.length && history[0].runNo === slot.runNo)
     history[0] = slot;
-  else if (!history.length || history[0].previewHtml !== slot.previewHtml)
+  else if (!history.some(function(h){ return h.previewHtml === slot.previewHtml; }))
     history.unshift(slot);
   history = history.slice(0, 3);
   var entry = {
@@ -2912,6 +3059,7 @@ function renderSavedBriefs(entriesOpt){
           e.history.map(function(h, hi){
             return '<button type="button" data-saved-history="' + i + ":" + hi + '">' +
               (h.runNo ? "Run #" + esc(h.runNo) : "Earlier run") +
+              (h.date ? " \u00b7 " + esc(formatSavedBriefDate(h.date)) : "") +
               (h.redesigns ? " \u00b7 redesign " + esc(h.redesigns) : "") +
               (hi === 0 ? " (latest)" : "") + ' \u2197</button>';
           }).join("") + '</div>'
@@ -2961,6 +3109,7 @@ function renderSavedBriefs(entriesOpt){
            so it cannot look like it belongs to this prompt. */
         if (state.analyzed) resetAnalysisToEmpty();
         clearHiddenTranscript("load-saved-prompt");
+        clearStaleWhatsAppStatus();
         $("brief").value = e.prompt;
         window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
         state.clientName = e.clientName || "";
@@ -3195,7 +3344,12 @@ function previewBriefPayload(prepared){
     businessType: av.arch, styleDirection: av.variant,
     known: state.known,
     business: b.business || null, purpose: b.purpose || null,
-    design: b.design || null, pages: b.pages || null,
+    design: b.design || null,
+    /* v79: only evidence-checked confirmed pages may become nav
+       links — raw AI page guesses never reach the preview nav. */
+    pages: String((state.known && state.known.pages) || "")
+      .split(/[,\u00b7|]/).map(function(x){ return x.trim(); })
+      .filter(Boolean),
     confirmed: texts(state.items.confirmed),
     unclear: texts(state.items.unclear),
     missing: texts(state.items.missing),
@@ -4500,11 +4654,11 @@ function handoffItem(it){
           key:it.key || "", priority:it.priority || "", question:it.q || ""};
 }
 function handoffQuestions(){
-  return state.items.unclear.concat(state.items.missing)
+  return dedupeQuestionItems(state.items.unclear.concat(state.items.missing)
     .filter(function(it){ return it.q && !it.noAsk; })
     .sort(function(a, b){
       return (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1);
-    })
+    }))
     .map(function(it){
       var answer = state.answers[it.key || ("item-" + it.id)] || "";
       if (answer && !isQualityAnswer(answer)) answer = "";
@@ -4572,7 +4726,11 @@ function handoffData(){
       .map(function(a){ return {role:a.role || "", name:a.name || ""}; }),
     preview:{status:p.status, runNo:p.runNo || null,
              included:p.status === "ready" && !!p.html,
-             meta:p.meta || null}
+             /* v79: no model/cost/credits in the exported pack. */
+             meta:p.meta ? {architecture:p.meta.architecture || null,
+               namedColours:p.meta.namedColours || [],
+               completeness:p.meta.completeness || null,
+               invented:p.meta.invented || null} : null}
   };
 }
 function handoffMdItems(items, emptyText){
@@ -6205,7 +6363,7 @@ function refTagsHTML(r, i){
         '" data-ref-idx="' + i + '" aria-pressed="' + on + '">' + t.label + '</button>';
     }).join("") + '</div>' +
     '<input type="text" class="ref-note" data-ref-note="' + i + '" value="' + esc(r.note || "") +
-    '" placeholder="Note (optional)…" aria-label="Custom note for this reference">';
+    '" placeholder="Optional note (empty is fine)…" aria-label="Custom note for this reference">';
 }
 function refStyleCardHTML(r, i){
   if (r.kind === "image"){
@@ -7600,11 +7758,34 @@ function clearAnalyseTimers(){
   analyseTimers = [];
 }
 function hideAnalysing(){
+  /* v79: completed/cancelled progress leaves NOTHING behind — the
+     modal is hidden + inert (Cancel unreachable), progress resets
+     to 0, and no "100%" frame lingers over the verdict. */
   clearAnalyseTimers();
   var fillEl = $("analyseFill");
-  if (fillEl) fillEl.classList.remove("indeterminate");
+  if (fillEl){
+    fillEl.classList.remove("indeterminate");
+    fillEl.style.transition = "none"; fillEl.style.width = "0%";
+  }
+  var pctEl = $("analysePct");
+  if (pctEl) pctEl.textContent = "0%";
+  var suffixEl = $("analysePctSuffix");
+  if (suffixEl) suffixEl.textContent = " \u00b7 confirmed \u00b7 unclear \u00b7 missing";
+  var barEl = $("analyseBar");
+  if (barEl){
+    barEl.setAttribute("aria-valuenow", "0");
+    barEl.removeAttribute("aria-valuetext");
+  }
+  var cancelEl = $("analyseCancelBtn");
+  if (cancelEl) cancelEl.disabled = true;
   var box = $("analysing");
-  if (box){ box.classList.remove("show"); box.setAttribute("aria-hidden", "true"); }
+  if (box){
+    box.classList.remove("show");
+    box.setAttribute("aria-hidden", "true");
+    box.hidden = true;
+    try{ box.inert = true; }catch(e){}
+    box.setAttribute("inert", "");
+  }
   document.body.style.overflow = "";
 }
 function analysisError(kind, detail, extra){
@@ -7852,7 +8033,7 @@ function startAiDebrief(text, runId, opts){
   document.body.setAttribute("data-image-role",
     bothAttachments.images.map(function(c){ return c.role; }).join(","));
   var runSeed = makeRunSeed();
-  var runNo = ++state.runCount;
+  var runNo = allocateRunNo(); /* v79: unique across reloads */
   document.body.setAttribute("data-ai-runs", String(runNo));
   var status = $("aiStatus");
   status.className = "";
@@ -7881,6 +8062,11 @@ function startAiDebrief(text, runId, opts){
   ];
   var dots = box.querySelectorAll(".a-dots i");
   clearAnalyseTimers();
+  box.hidden = false;
+  try{ box.inert = false; }catch(e){}
+  box.removeAttribute("inert");
+  var cancelBtn = $("analyseCancelBtn");
+  if (cancelBtn) cancelBtn.disabled = false;
   box.classList.add("show"); box.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
   step.textContent = steps[0];
@@ -8016,14 +8202,7 @@ function startAiDebrief(text, runId, opts){
   Promise.all([request, minWait]).then(function(results){
     if (runId !== analyseRunId) return; /* cancelled: nothing lands */
     finishAnalyse(runId);
-    clearAnalyseTimers();
-    fill.classList.remove("indeterminate");
-    fill.style.width = "100%"; pct.textContent = "100%";
-    if (pctSuffix) pctSuffix.textContent = "";
-    bar.removeAttribute("aria-valuetext");
-    bar.setAttribute("aria-valuenow", "100");
-    box.classList.remove("show"); box.setAttribute("aria-hidden", "true");
-    document.body.style.overflow = "";
+    hideAnalysing(); /* v79: no completed-progress/Cancel leftover */
     var outcome = results[0];
     if (outcome.data){
       $("analyzeBtn").textContent = "Debrief again with AI →";
@@ -8123,7 +8302,9 @@ function clearPromptOnly(){
      keeps its original brief internally. */
   if (state.analyzed) state.promptClearedAfterDebrief = true;
   if (typeof hideNewEntryPopup === "function") hideNewEntryPopup(true);
+  clearStaleWhatsAppStatus();
   renderGate();
+  syncClearButtons();
   refreshApprovalScopeSoon("prompt-only-clear");
   toast(hadBox || hadHidden
     ? "Prompt cleared — everything else kept."
@@ -8142,6 +8323,7 @@ function clearEverything(){
   if (typeof renderRefs === "function") renderRefs();
   renderCats();
   renderGate();
+  syncClearButtons();
   refreshApprovalScopeSoon("clear-all");
   toast("Cleared everything — Saved briefs and theme kept.");
   if ($("brief")) $("brief").focus();
@@ -8188,6 +8370,10 @@ $("brief").addEventListener("focus", function(){
 });
 $("brief").addEventListener("input", function(){
   try {
+    /* v79: new typing/pasting supersedes a WhatsApp-clean success.
+       (Clean itself sets that success AFTER firing input, so it
+       is never cleared by its own event.) */
+    clearStaleWhatsAppStatus();
     renderGate();
     if (typeof renderAttachThumbs === "function") renderAttachThumbs();
     if (!$("brief").value.trim() && state.analyzed &&
@@ -8686,6 +8872,7 @@ function clearSessionEntriesOnLoad(){
   });
   if ($("suggestionsBox")) $("suggestionsBox").hidden = true;
   document.body.classList.remove("has-debrief");
+  if (typeof syncClearButtons === "function") syncClearButtons();
 }
 clearSessionEntriesOnLoad();
 /* Why text could survive a reload before: browser form-restore /
@@ -8778,6 +8965,8 @@ document.addEventListener("DOMContentLoaded", forceClearRestoredPrompt);
 
 /* ============ Init ============ */
 renderGate();
+syncClearButtons();
+setInterval(syncClearButtons, 700);
 renderDemos();
 renderCats();
 renderRefs();

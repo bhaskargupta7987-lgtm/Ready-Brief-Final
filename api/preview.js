@@ -251,18 +251,30 @@ function previewChecklist(brief) {
     .filter((s) => s && !/^(header|hero|footer)/i.test(s));
   const pageNames = [];
   const addPage = (n) => {
-    const name = humanizeKeyText(String(n || "").trim());
-    if (name && !pageNames.some((p) => p.toLowerCase() === name.toLowerCase()))
+    const name = humanizeKeyText(String(n || "").trim())
+      .replace(/\s+/g, " ");
+    /* A page name is short; a sentence / unknown marker is not a
+       confirmed page and must never become a nav link. */
+    if (!name || name.length > 32 || name.split(" ").length > 4) return;
+    if (/^(none|not stated|unknown|to be confirmed|tbc|n\/a)$/i.test(name)) return;
+    if (!pageNames.some((p) => p.toLowerCase() === name.toLowerCase()))
       pageNames.push(name);
   };
   (Array.isArray(brief?.pages) ? brief.pages : []).forEach((p) =>
     addPage(typeof p === "string" ? p : p?.name));
-  String(brief?.known?.pages || "").split(/[,/·|]/).forEach(addPage);
-  const navLabels = [...new Set([...pageNames, ...sectionOrder]
-    .map((s) => s.replace(/\s*[\/&].*$/, "").trim()).filter(Boolean))].slice(0, 10);
+  String(brief?.known?.pages || "").split(/[,·|]/).forEach(addPage);
+  /* v79: nav labels are the CONFIRMED PAGES only. Section names
+     (e.g. a "Booking / enquiry" section derived from an enquiry
+     mention) are page sections, NOT nav items — live v78 turned
+     that section into a "Booking" nav link the client never
+     confirmed as a page. No confirmed pages = brand + CTA only. */
+  const navLabels = [...new Set(pageNames)].slice(0, 10);
   const sections = [...new Set([...sectionOrder, ...pageNames]
     .filter((s) => !/^(home|homepage)$/i.test(s)))].slice(0, 12);
-  const probe = (original + " " + confirmed.join(" ") + " " + answersText + " " +
+  /* CTA/form derive from confirmed facts + answers + purpose only,
+     never raw brief words that may be unclear/rejected ("booking
+     chahiye ya nahi, pata nahi" must not invent Book Now). */
+  const probe = (confirmed.join(" ") + " " + answersText + " " +
     String(brief?.purpose?.primaryGoal || "") + " " +
     (brief?.purpose?.actions || []).join(" ")).toLowerCase();
   let cta = (brief?.purpose?.actions || [])
@@ -287,8 +299,8 @@ function previewChecklist(brief) {
     JSON.stringify(brief?.known || {}), title || "", navLabels.join(" "),
     cta || "", sectionOrder.join(" "),
     String(brief?.purpose?.primaryGoal || "")].join(" ");
-  return { confirmed, navLabels, sections, cta, formRequired, formKind,
-    title, allowedText };
+  return { confirmed, confirmedPages: pageNames, navLabels, sections,
+    cta, formRequired, formKind, title, allowedText };
 }
 function previewCompleteness(html, checklist, named) {
   const visible = _visibleText(html);
@@ -449,15 +461,63 @@ const _CATEGORY_UPGRADES = ["fine dining","fine-dining","gourmet","upscale",
 function _allowedHas(allowedLower, phrase) {
   return allowedLower.includes(String(phrase).toLowerCase());
 }
+/* v79 invented taglines: live v78 hero copy invented a slogan
+   ("Serving quality...") the client never said. Marketing-claim
+   phrases/words in hero/tagline/paragraph copy that are not in
+   the brief/confirmed/answers are flagged and repaired to a
+   grounded line (confirmed sections) or an honest placeholder. */
+const _TAGLINE_PATTERNS = [
+  /\bserving quality\b[^.!?|]{0,80}[.!?]?/i,
+  /\bquality you can (?:taste|trust|feel|see)\b[^.!?|]{0,60}[.!?]?/i,
+  /\btaste the difference\b[^.!?|]{0,60}[.!?]?/i,
+  /\bwhere quality meets\b[^.!?|]{0,60}[.!?]?/i,
+  /\bmade with love\b[^.!?|]{0,50}[.!?]?/i,
+  /\bcrafted with (?:love|care|passion)\b[^.!?|]{0,50}[.!?]?/i,
+  /\byour trusted\b[^.!?|]{0,60}[.!?]?/i,
+  /\bexperience the (?:best|finest|ultimate|unforgettable|difference)\b[^.!?|]{0,60}[.!?]?/i,
+  /\bfresh(?:ly)? (?:made|baked|prepared)\b[^.!?|]{0,60}[.!?]?/i,
+  /\bfresh\s*(?:&|and)\s*(?:delicious|tasty|healthy)\b[^.!?|]{0,60}[.!?]?/i,
+  /\bdelicious\b[^.!?|]{0,60}[.!?]?/i,
+  /\bmouth[- ]?watering\b[^.!?|]{0,60}[.!?]?/i,
+];
+const _CLAIM_WORDS = ["quality","delicious","tasty","mouth-watering",
+  "mouthwatering","finest","best","premium","luxury","gourmet",
+  "authentic","trusted","unforgettable","exceptional","outstanding",
+  "perfect","amazing","handcrafted","crafted","serving","taste",
+  "flavour","flavours","flavor","flavors","fresh","healthy",
+  "hygienic","affordable"];
+function _claimWordsIn(text, allowedLower) {
+  const low = String(text || "").toLowerCase();
+  return _CLAIM_WORDS.filter((w) => {
+    const re = new RegExp("\\b" + w.replace(/-/g, "[- ]") + "\\b");
+    return re.test(low) && !re.test(allowedLower);
+  });
+}
+function _taglineFallback(checklist) {
+  /* Grounded line only — and never reintroduce a booking/enquiry
+     section name into the hero where it reads like a nav promise. */
+  const sections = (checklist?.sections || [])
+    .filter((x) => !/booking|enquiry|inquiry/i.test(x)).slice(0, 3);
+  if (sections.length) return sections.join(" \u00b7 ");
+  const pages = (checklist?.confirmedPages || []).slice(0, 3);
+  if (pages.length) return pages.join(" \u00b7 ");
+  return checklist?.title || "Details to be confirmed";
+}
 function inventedContent(html, checklist) {
   const allowed = String(checklist?.allowedText || "").toLowerCase();
   const visible = _visibleText(html);
   const lower = visible.toLowerCase();
   const found = [];
   const note = (kind, text) => {
-    if (!found.some((f) => f.kind === kind &&
-        f.text.toLowerCase() === String(text).toLowerCase()))
-      found.push({ kind, text: String(text) });
+    const t = String(text).toLowerCase();
+    if (found.some((f) => f.kind === kind &&
+        (f.text.toLowerCase() === t ||
+         /* Overlapping tagline patterns: keep the longest line. */
+         (kind === "tagline" &&
+          (f.text.toLowerCase().includes(t) ||
+           t.includes(f.text.toLowerCase()))))))
+      return;
+    found.push({ kind, text: String(text) });
   };
   for (const d of _DISHES)
     if (lower.includes(d) && !_allowedHas(allowed, d)) note("dish", d);
@@ -467,6 +527,23 @@ function inventedContent(html, checklist) {
       note("geo", g);
   for (const c of _CATEGORY_UPGRADES)
     if (lower.includes(c) && !_allowedHas(allowed, c)) note("category", c);
+  for (const re of _TAGLINE_PATTERNS) {
+    for (const m of visible.matchAll(new RegExp(re.source, "gi"))) {
+      const phrase = m[0].trim();
+      /* Allowed only if the client actually said the claim words. */
+      if (_claimWordsIn(phrase, allowed).length) note("tagline", phrase);
+    }
+  }
+  /* Hero/tagline/paragraph elements carrying unconfirmed claims:
+     flag the whole line so repair replaces it, not one word. */
+  const claimEls = String(html).matchAll(
+    /<(h1|h2|p|span)\b[^>]*(?:class|id)\s*=\s*"[^"]*(?:tagline|slogan|subtitle|standfirst|hero-sub|subhead)[^"]*"[^>]*>([\s\S]*?)<\/\1>|<(h1|h2|p)\b[^>]*>([\s\S]*?)<\/\3>/gi);
+  for (const m of claimEls) {
+    const text = _visibleText(m[2] || m[4] || "").trim();
+    if (text.length < 3 || text.length > 160) continue;
+    if (allowed.includes(text.toLowerCase())) continue;
+    if (_claimWordsIn(text, allowed).length) note("tagline", text);
+  }
   for (const m of visible.matchAll(/(?:©|copyright|\(c\))\s*((?:19|20)\d{2})/gi)) {
     const yr = m[1];
     if (!new RegExp("(?:©|copyright|since|est\\.?|established)[^.]{0,24}" + yr, "i").test(allowed))
@@ -490,19 +567,23 @@ function inventedContent(html, checklist) {
     if (!_allowedHas(allowed, m[0])) note("email", m[0]);
   for (const m of visible.matchAll(/\b(?:chef|owner|founder|mr\.?|mrs\.?|dr\.?)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/g))
     if (!_allowedHas(allowed, m[1])) note("person", m[0]);
-  // Nav items beyond confirmed pages (+ exact CTA / title).
-  const navLabels = (checklist?.navLabels || []).map((x) => x.toLowerCase());
-  if (navLabels.length) {
-    const navHtml = (String(html).match(/<(?:nav|header|aside)[\s\S]*?<\/(?:nav|header|aside)>/gi) || []).join(" ");
-    for (const m of navHtml.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)) {
-      const text = _visibleText(m[1]).trim();
-      const t = text.toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
-      if (!t || t.length < 2) continue;
-      const ok = navLabels.includes(t) ||
-        (checklist.cta && t === checklist.cta.toLowerCase()) ||
-        (checklist.title && t === checklist.title.toLowerCase());
-      if (!ok) note("nav", text);
-    }
+  // Nav items beyond CONFIRMED PAGES (+ Home / exact CTA / title).
+  // v79: checked even when no pages are confirmed (then any page
+  // link is invented), and across nav/header/aside/footer with
+  // link, button and plain list-item labels — a "Booking" item
+  // cannot hide as a <button> or bare <li> any more.
+  const navLabels = (checklist?.navLabels || [])
+    .map((x) => x.toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim());
+  const navHtml = (String(html).match(
+    /<(?:nav|header|aside|footer)[\s\S]*?<\/(?:nav|header|aside|footer)>/gi) || []).join(" ");
+  for (const m of navHtml.matchAll(/<(a|button|li)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const text = _visibleText(m[2]).trim();
+    const t = text.toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
+    if (!t || t.length < 2 || t.split(" ").length > 4) continue;
+    const ok = navLabels.includes(t) || t === "home" || t === "homepage" ||
+      (checklist.cta && t === checklist.cta.toLowerCase()) ||
+      (checklist.title && t === checklist.title.toLowerCase());
+    if (!ok) note("nav", text);
   }
   return found;
 }
@@ -511,15 +592,46 @@ function repairInvented(html, checklist, found) {
   const allowed = String(checklist?.allowedText || "").toLowerCase();
   const repaired = [];
   let out = String(html);
-  // 1) Extra nav links removed whole (only inside nav/header/aside).
-  const navBad = found.filter((f) => f.kind === "nav").map((f) => f.text.toLowerCase());
+  // 1) Extra nav items removed whole (nav/header/aside/footer;
+  // link, button or plain list item — li first so no empty shell).
+  const normNav = (x) => String(x || "").toLowerCase()
+    .replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
+  const navBad = found.filter((f) => f.kind === "nav").map((f) => normNav(f.text));
   if (navBad.length) {
-    out = out.replace(/<(nav|header|aside)\b[\s\S]*?<\/\1>/gi, (block) =>
-      block.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, (a) => {
-        const text = _visibleText(a).trim().toLowerCase();
-        if (navBad.includes(text)) { repaired.push("nav removed: " + text); return ""; }
-        return a;
-      }));
+    out = out.replace(/<(nav|header|aside|footer)\b[\s\S]*?<\/\1>/gi, (block) => {
+      let b = block;
+      for (const tag of ["li", "a", "button"]) {
+        b = b.replace(new RegExp("<" + tag + "\\b[^>]*>[\\s\\S]*?<\\/" + tag + ">", "gi"),
+          (el) => {
+            const text = normNav(_visibleText(el));
+            if (navBad.includes(text)) {
+              if (!repaired.includes("nav removed: " + text))
+                repaired.push("nav removed: " + text);
+              return "";
+            }
+            return el;
+          });
+      }
+      return b;
+    });
+  }
+  // 1b) Invented tagline lines replaced whole with a grounded line
+  // (confirmed sections) — h1 falls back to the confirmed title.
+  const taglineBad = found.filter((f) => f.kind === "tagline")
+    .map((f) => f.text.toLowerCase().replace(/\s+/g, " ").trim());
+  if (taglineBad.length) {
+    const fallback = _taglineFallback(checklist);
+    out = out.replace(/<(h1|h2|p|span)\b([^>]*)>([\s\S]*?)<\/\1>/gi,
+      (block, tag, attrs, inner) => {
+        const text = _visibleText(inner).trim()
+          .toLowerCase().replace(/\s+/g, " ");
+        if (!taglineBad.includes(text)) return block;
+        const replacement = tag.toLowerCase() === "h1" && checklist?.title
+          ? checklist.title : fallback;
+        if (!repaired.includes("tagline: " + text))
+          repaired.push("tagline: " + text);
+        return "<" + tag + attrs + ">" + _escHtml(replacement) + "</" + tag + ">";
+      });
   }
   // 2) Visible-text replacements (style/tag interiors untouched).
   const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -545,6 +657,7 @@ function repairInvented(html, checklist, found) {
       else if (f.kind === "hours") replacement = "time to be confirmed";
       else if (f.kind === "phone") replacement = "Phone to be confirmed";
       else if (f.kind === "person") replacement = "Name to be confirmed";
+      else if (f.kind === "tagline") replacement = _taglineFallback(checklist);
       t = t.replace(new RegExp(escRe(f.text), "gi"), replacement);
       if (!repaired.includes(f.kind + ": " + f.text))
         repaired.push(f.kind + ": " + f.text);
@@ -1113,7 +1226,7 @@ BANNED DEFAULTS (previews kept repeating these — a design using them fails):
 - Never combine strap + white nav + product grid together.
 
 COMPLETENESS CHECKLIST (mandatory — a design missing any item fails):
-- Navigation (in the architecture's nav style) with a visible link for EVERY one of: ${checklist.navLabels.length ? checklist.navLabels.join(", ") : "the confirmed pages/sections"}.
+- Navigation (in the architecture's nav style): CONFIRMED PAGES are ${checklist.navLabels.length ? checklist.navLabels.join(", ") : "NONE stated"} — ${checklist.navLabels.length ? "a visible link for EVERY one of those, and NO other page link" : "so the nav is brand/title plus the CTA only, with NO page links at all"}. Sections listed below are page sections, NOT nav items, unless the same name is also a confirmed page above (a Booking/enquiry section never creates a Booking nav link).
 - Hero with an <h1>${checklist.title ? ` naming ${checklist.title}` : ""} and the primary call to action${checklist.cta ? ` as a real button/link labelled "${checklist.cta}"` : ""} (also repeat the CTA in its section).
 - A full section for EVERY confirmed section/page: ${checklist.sections.length ? checklist.sections.join(", ") : "every confirmed item below"} — heading text must match the label.
 - Every confirmed item visibly covered: ${checklist.confirmed.length ? checklist.confirmed.slice(0, 14).join(" | ") : "see brief JSON"}.
@@ -1123,7 +1236,7 @@ ${checklist.formRequired ? `- A real form (${checklist.formKind}) built as <div 
 
 Grounding rules (strict):
 - Use ONLY facts from the brief JSON. Unknown title = "[Title?]". Never invent business name, prices (use "₹ ?"), products, menu items, hours, phone, claims, discounts or offers (no "70% OFF", "free shipping" unless the brief says so — use dashed placeholders like "offer to be confirmed" instead, including inside a marquee).
-- NO INVENTED CONTENT (checked deterministically, invented designs lose): navigation links ONLY for the confirmed pages listed above${checklist.cta ? ` plus the one CTA button "${checklist.cta}"` : ""} — no extra BOOKING/Shop/Gallery nav item. No category upgrade ("Fine Dining", "luxury", "gourmet", "premium") unless the brief says it. No named dishes/products/menu items unless the brief names them — use "Menu item to be confirmed" placeholders. No geography beyond the place the brief states (a city is not its state/country — do not add the state or "India"). Footer: NO copyright year (no "© 2027") unless the brief states one. No ratings, customer counts, "since YYYY", opening hours, phone or email unless stated — dashed "to be confirmed" placeholders instead.
+- NO INVENTED CONTENT (checked deterministically, invented designs lose): navigation links ONLY for the confirmed pages listed above${checklist.cta ? ` plus the one CTA button "${checklist.cta}"` : ""} — no extra Booking/Shop/Gallery nav item, in header, side rail, bottom nav or footer, as link, button or list item. NO invented tagline/slogan/hero subhead claim ("Serving quality...", "fresh & delicious", "made with love", "your trusted...", "taste the difference") unless those exact claim words are in the brief — the hero subhead restates confirmed facts only (confirmed sections, colours, purpose) or reads "Details to be confirmed". No category upgrade ("Fine Dining", "luxury", "gourmet", "premium") unless the brief says it. No named dishes/products/menu items unless the brief names them — use "Menu item to be confirmed" placeholders. No geography beyond the place the brief states (a city is not its state/country — do not add the state or "India"). Footer: NO copyright year (no "© 2027") unless the brief states one. No ratings, customer counts, "since YYYY", opening hours, phone or email unless stated — dashed "to be confirmed" placeholders instead.
 ${named.length
   ? `- COLOURS — EVERY named colour must visibly appear: ${colourList}. Give EACH one a real visible role (nav band/rail, hero, section bands, list-row accents/borders, buttons, footer) — not just a hairline. Before finishing, check them off one by one: ${named.map((c) => c.name).join(" ✓, ")} ✓. A design missing any of them (e.g. no yellow) is a failure. Use only these colours and their tints/shades, plus neutral white/grey/black for text and surfaces.`
   : `- Colours: none named in the brief — neutral grey/white with a dashed "colours to be confirmed" note.`}
@@ -1162,7 +1275,8 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
     title: checklist.title, known: brief.known || null,
     business: brief.business || null, purpose: brief.purpose || null,
     pages: brief.pages || null, sectionOrder: brief.sectionOrder || null,
-    navLabels: checklist.navLabels, sections: checklist.sections,
+    confirmedPages: checklist.confirmedPages, navLabels: checklist.navLabels,
+    sections: checklist.sections,
     confirmed: checklist.confirmed, unclear: brief.unclear || [],
     rejectedFeatures: brief.rejectedFeatures || [],
     namedColours: named, primaryCta: checklist.cta,

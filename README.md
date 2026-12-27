@@ -399,3 +399,42 @@ Ask first · Never assume · Build gate 70 · Clarity /100). Both
 strips are slim and hero/flow spacing gives back their height, so
 all inputs still fit the first screen on desktop and phone; only
 many attachments push the page down. Reduced-motion stops both.
+
+## v79 — judge fixes: invented preview copy, stale status, dedupe (not pushed yet)
+Build `20261227-judgefix-v79`. Preview first, no push. Fixes exactly the
+live-v78 judge list; v78 ticker/flow/compact/white-default/record-hidden/
+clear behaviour/scope/approval preserved.
+- **Preview invented tagline/nav**: nav labels are confirmed pages only
+  (evidence-checked `known.pages` from the frontend; section names like
+  "Booking / enquiry" are sections, never nav links), checked even when
+  no pages are confirmed, across nav/header/aside/footer as link, button
+  or list item. CTA/form derive from confirmed/answers/purpose, not raw
+  unclear words. Invented tagline/claim copy ("Serving quality…",
+  "fresh & delicious", "made with love", claim words in hero/tagline/
+  paragraph lines) is flagged by the validator and repaired to a grounded
+  line (confirmed sections) or an honest placeholder; the designer prompt
+  bans both explicitly. Honest limit remains lexicon/pattern-based.
+- **Preview popup**: model name, cost and credits never appear in the
+  popup/labels (or the handoff pack's exported meta) — architecture only.
+- **Stale WhatsApp status**: a "Cleaned … ✓" success clears on sample
+  load, new typing/pasting, saved Load prompt and Reopen verdict.
+- **Duplicate questions**: Ask/approval/handoff/client view dedupe by
+  exact text, singular topic key (budget/deadline/logo/pages/…), topic
+  detected from wording, and paraphrase overlap; scope results dedupe
+  paraphrased items (severity wins, merged count shown) and adding scope
+  items never duplicates an existing Ask question.
+- **Run labels**: run numbers are a persisted sequential counter seeded
+  from saved runs, unique across reloads; saved run-history buttons also
+  carry their date/time so legacy duplicate "Run #1" entries differ.
+- **Approval Copy link**: a same-brief link survives its own approval
+  import; when no link is stored (import/reload), the button clearly
+  reads "Create + copy link" and creates a fresh link then copies it;
+  the generator reads "Regenerate…" once a link/approval exists.
+- **Progress modal**: completion/cancel hides + inerts the analysing
+  modal and resets progress to 0 — no 100%/Cancel leftover.
+- **Placeholders**: every placeholder now says it is an example/empty
+  ("Example only — this box is empty…", "Empty — no approval link yet…")
+  and placeholders render lighter/italic so they never read as content.
+- **Clears**: renamed distinctly — "Clear prompt" (prompt only) vs
+  "Clear everything" (whole session) — each disabled when it would
+  clear nothing, with the reason in its title.

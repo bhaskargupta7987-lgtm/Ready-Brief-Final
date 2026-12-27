@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="only light">
-<meta name="briefready-build" content="20261227-ticker-v78">
-<!-- Export cache-busting: reference style.css?v=20261227-ticker-v78 and script.js?v=20261227-ticker-v78 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
+<meta name="briefready-build" content="20261227-judgefix-v79">
+<!-- Export cache-busting: reference style.css?v=20261227-judgefix-v79 and script.js?v=20261227-judgefix-v79 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
 <link rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
 <meta name="theme-color" content="#6e24e9">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
@@ -60,7 +60,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="style.css?v=20261227-ticker-v78">
+<link rel="stylesheet" href="style.css?v=20261227-judgefix-v79">
 <noscript></noscript>
 </head>
 <body class="intro-open">
@@ -188,11 +188,11 @@
         </div>
         <div class="client-name-row">
           <input type="text" id="clientName" autocomplete="off" maxlength="80"
-            placeholder="Client / project (optional)"
+            placeholder="Optional — client / project name (empty is fine)"
             aria-label="Client or project name (optional)">
         </div>
         <div class="bubble">
-          <textarea id="brief" autocomplete="off" placeholder="“Need a modern cyan coffee site ASAP, menu and prices, for our cafe…”"></textarea>
+          <textarea id="brief" autocomplete="off" placeholder="Example only — this box is empty. Paste the client’s message here, e.g. “Need a modern cyan coffee site ASAP, menu and prices, for our cafe…”"></textarea>
         </div>
         <script>
         /* v76 judge-open rule: the prompt starts EMPTY on every open /
@@ -216,8 +216,8 @@
         </script>
         <div class="scan-row">
           <button class="primary" id="analyzeBtn" disabled>Debrief with AI →</button>
-          <button id="clearPromptBtn" type="button" title="Clear only the prompt box and any hidden voice transcript — attachments, references, verdict, preview and answers stay">Clear (prompt only)</button>
-          <button id="clearBtn" type="button" title="Clear everything in this session — prompt, client name, attachments, references, voice, verdict, preview, answers, approval and scope text. Saved briefs and theme stay.">Clear</button>
+          <button id="clearPromptBtn" type="button" disabled title="Clear prompt: only the prompt box and any hidden voice transcript — attachments, references, verdict, preview and answers stay">Clear prompt</button>
+          <button id="clearBtn" type="button" disabled title="Clear everything in this session — prompt, client name, attachments, references, voice, verdict, preview, answers, approval and scope text. Saved briefs and theme stay.">Clear everything</button>
           <span class="spacer"></span>
           <span id="charCount">0 characters</span>
         </div>
@@ -282,7 +282,7 @@
             <input type="file" id="fileInput" accept="image/*" multiple hidden>
           </div>
           <div class="link-row">
-            <input type="url" id="linkInput" autocomplete="off" placeholder="Reference URL (≤4)" aria-label="Reference URL">
+            <input type="url" id="linkInput" autocomplete="off" placeholder="Paste a reference URL here — empty until you add one (≤4)" aria-label="Reference URL">
             <button id="addLinkBtn" type="button" disabled>Add link</button>
           </div>
           <p class="link-msg" id="linkMsg" aria-live="polite"></p>
@@ -384,14 +384,14 @@
           <p class="sub">Client answers + approves via link. Return link = sign-off (checksum, not identity).</p>
           <div class="row">
             <button type="button" class="primary" id="genApprovalBtn" disabled aria-describedby="approvalNote2">Create client approval link</button>
-            <button type="button" id="copyApprovalBtn" aria-disabled="true">Copy link</button>
+            <button type="button" id="copyApprovalBtn" aria-disabled="true" title="Copy the client approval link — if none exists yet, this creates one first">Copy link</button>
             <a id="waApprovalLink" href="#" target="_blank" rel="noopener" hidden>Send on WhatsApp ↗</a>
           </div>
-          <input type="text" id="approvalLinkOut" readonly autocomplete="off" placeholder="Your approval link will appear here" aria-label="Client approval link">
+          <input type="text" id="approvalLinkOut" readonly autocomplete="off" placeholder="Empty — no approval link yet. Create one above and it appears here." aria-label="Client approval link">
           <p id="approvalNote2" aria-live="polite">Debrief first — then create the link.</p>
           <label class="import-label" for="importApprovalText">Client sent the return link back?</label>
           <div class="row">
-            <input type="text" id="importApprovalText" autocomplete="off" placeholder="Paste the client's approved return link…" aria-label="Paste client approved return link">
+            <input type="text" id="importApprovalText" autocomplete="off" placeholder="Paste the client’s approved return link here (empty until you paste)" aria-label="Paste client approved return link">
             <button type="button" id="importApprovalBtn">Import client sign-off</button>
           </div>
           <div id="approvalRecord" aria-live="polite"></div>
@@ -428,7 +428,7 @@
         <h2 id="h-corrected" data-num="03">The clean prompt</h2>
       </div>
       <div class="receipt">
-        <textarea id="corrected" readonly autocomplete="off" aria-readonly="true" placeholder="Debrief a brief and the corrected prompt prints here — confirmed facts only, open questions listed separately." aria-label="Corrected prompt"></textarea>
+        <textarea id="corrected" readonly autocomplete="off" aria-readonly="true" placeholder="Empty — debrief a brief first and the corrected prompt prints here (confirmed facts only, open questions listed separately)." aria-label="Corrected prompt"></textarea>
         <div class="row">
           <button class="primary" id="copyPlain" type="button">Copy text</button>
           <button id="copyMd" type="button">Copy as Markdown</button>
@@ -468,7 +468,7 @@
       </div>
     </div>
     <div class="row saved-tools">
-      <input type="search" id="savedSearch" autocomplete="off" placeholder="Search saved briefs — client, project or words…" aria-label="Search saved briefs">
+      <input type="search" id="savedSearch" autocomplete="off" placeholder="Search saved briefs (empty = show all) — client, project or words…" aria-label="Search saved briefs">
       <button type="button" id="savedExportBtn">Export saved ↓</button>
       <button type="button" id="savedImportBtn">Import saved ↑</button>
       <input type="file" id="savedImportInput" accept="application/json,.json" hidden>
@@ -577,7 +577,7 @@
     <span class="stack">Briefs go to AI per run, not kept server-side. Saved data stays on this device.</span>
   </footer>
 </main>
-<div class="analysing" id="analysing" role="status" aria-live="polite" aria-hidden="true" tabindex="-1">
+<div class="analysing" id="analysing" role="status" aria-live="polite" aria-hidden="true" tabindex="-1" hidden inert>
   <p class="a-eyebrow">BriefReady · AI debrief</p>
   <p class="a-title">Reading the client's <em>exact words</em>…</p>
   <p class="a-step" id="analyseStep">Sending the prompt to AI for a fresh reading…</p>
@@ -601,13 +601,13 @@
   </div>
   <div class="pp-edit" id="previewEditBox" hidden>
     <label for="previewEditInput">Edit one thing — same design, only this changes</label>
-    <textarea id="previewEditInput" autocomplete="off" rows="2" maxlength="500" placeholder="e.g. Make the hero heading gold · logo bada karo · change button text to Order Now"></textarea>
+    <textarea id="previewEditInput" autocomplete="off" rows="2" maxlength="500" placeholder="Example only — type one change here, e.g. “make the hero heading gold”"></textarea>
     <div class="pp-edit-actions">
       <button type="button" class="pp-edit-apply" id="previewEditApply">Apply edit</button>
       <button type="button" id="previewEditUndo" hidden>Undo edit</button>
       <span class="pp-edit-ver" id="previewEditVersion" aria-live="polite"></span>
     </div>
-    <p class="pp-edit-note">Uses credits. Too-big edits are rejected.</p>
+    <p class="pp-edit-note">One element only — too-big edits are rejected, same design kept.</p>
   </div>
 </div>
 <div class="new-entry-popup" id="newEntryPopup" role="alertdialog" aria-labelledby="newEntryTitle" aria-describedby="newEntrySub" hidden>
@@ -628,7 +628,7 @@
 </div>
 
 <!-- Intro failsafe: KEEP INLINE in the exported index.html, before
-     script.js?v=20261227-ticker-v78. It is independent of the
+     script.js?v=20261227-judgefix-v79. It is independent of the
      main script. HARD RULE: when intro + Start button markup exists, this
      watchdog NEVER hides, removes or aria-hides the intro — it only repairs
      its critical inline styles and, as a last resort, unlocks the app's
@@ -637,7 +637,7 @@
 <script data-briefready-failsafe="keep-inline">
 (function(){
   "use strict";
-  var BUILD = "20261227-ticker-v78";
+  var BUILD = "20261227-judgefix-v79";
   window.__BRIEFREADY_BUILD__ = BUILD;
   function byId(id){ return document.getElementById(id); }
   function warn(msg, err){ /* production: silent - recovery UI carries the message */ }
@@ -900,7 +900,7 @@
   });
 })();
 </script>
-<script defer src="script.js?v=20261227-ticker-v78"></script>
-<script defer src="final-features.js?v=20261227-ticker-v78"></script>
+<script defer src="script.js?v=20261227-judgefix-v79"></script>
+<script defer src="final-features.js?v=20261227-judgefix-v79"></script>
 </body>
 </html>

@@ -19,7 +19,9 @@
                 importApprovalBtn, approvalRecord,
                 clientApproval, clientApprovalBody
      Intake   : micBtn, voiceLang, waFileBtn, waFileInput,
-                voiceFileBtn, voiceFileInput, cleanWaBtn,
+                voiceFileBtn, voiceFileInput, cleanWaBtn, voiceChip,
+                voiceChipName, voiceChipState, transcribeVoiceBtn,
+                removeVoiceBtn,
                 intakeStatus, intakeAudio, recordBtn (optional)
      Scope    : scopeBaselineNote, scopeInput, scopeCheckBtn,
                 scopeResult, scopeUseCurrentBtn
@@ -166,6 +168,22 @@
   }
   function normQ(q) {
     return String(q || "").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+  /* Raw keys never reach the client: reuse script.js humanizers. */
+  function humanText(t) {
+    if (typeof displayText === "function")
+      return safe(function () { return displayText(t); }, String(t || ""));
+    return String(t == null ? "" : t);
+  }
+  function humanQuestion(q) {
+    if (typeof displayQuestion === "function")
+      return safe(function () { return displayQuestion(q); }, String(q || ""));
+    return String(q == null ? "" : q);
+  }
+  function humanStatus(status) {
+    if (typeof humanizeKey === "function")
+      return safe(function () { return humanizeKey(status); }, String(status || ""));
+    return String(status || "");
   }
   function qualityOk(answer) {
     if (typeof isQualityAnswer === "function")
@@ -850,10 +868,52 @@
   }
 
   /* ---------------- approval: client view ---------------- */
+  /* Isolated client view: no splash, no workspace/samples/saved —
+     CSS hides everything except #clientApproval. */
   function hideIntro() {
     var intro = el("intro");
-    if (intro) intro.style.display = "none";
-    if (doc && doc.body) doc.body.classList.add("client-approval-mode");
+    if (intro) {
+      intro.style.setProperty("display", "none", "important");
+      intro.style.setProperty("visibility", "hidden", "important");
+      intro.style.setProperty("pointer-events", "none", "important");
+      intro.setAttribute("aria-hidden", "true");
+    }
+    if (doc && doc.body) {
+      doc.body.classList.remove("intro-open");
+      doc.body.classList.add("app-entered", "client-approval-mode");
+      if (doc.documentElement)
+        doc.documentElement.classList.add("client-approval-mode");
+      ["header.nav", "main.wrap"].forEach(function (sel) {
+        var n = doc.querySelector(sel);
+        if (n) { try { n.inert = false; } catch (e) {}
+                 n.removeAttribute("inert");
+                 n.removeAttribute("aria-hidden"); }
+      });
+    }
+    safe(function () { root.scrollTo(0, 0); });
+  }
+  /* #approved= return link on the freelancer device: skip the cover
+     but keep the full workspace (NOT the isolated client view). */
+  function hideIntroForImport() {
+    var intro = el("intro");
+    if (intro) {
+      intro.style.setProperty("display", "none", "important");
+      intro.style.setProperty("visibility", "hidden", "important");
+      intro.style.setProperty("pointer-events", "none", "important");
+      intro.setAttribute("aria-hidden", "true");
+    }
+    if (doc && doc.body) {
+      doc.body.classList.remove("intro-open", "client-approval-mode");
+      doc.body.classList.add("app-entered");
+      if (doc.documentElement)
+        doc.documentElement.classList.remove("client-approval-mode");
+      ["header.nav", "main.wrap"].forEach(function (sel) {
+        var n = doc.querySelector(sel);
+        if (n) { try { n.inert = false; } catch (e) {}
+                 n.removeAttribute("inert");
+                 n.removeAttribute("aria-hidden"); }
+      });
+    }
   }
   function listHtml(title, arr, kind) {
     if (!arr || !arr.length) return "";
@@ -862,7 +922,7 @@
       "<h4><span class=\"ca-chip\" aria-hidden=\"true\">" + icon + "</span>" +
       escHtml(title) + "<span class=\"ca-count\">" + arr.length + "</span></h4>" +
       "<ul>" + arr.map(function (t) {
-        return "<li>" + escHtml(t) + "</li>";
+        return "<li>" + escHtml(humanText(t)) + "</li>";
       }).join("") + "</ul></section>";
   }
   function renderClientApproval(payload) {
@@ -874,8 +934,13 @@
     }
     hideIntro();
     wrap.hidden = false;
+    var seenQ = {};
     var questions = (payload.questions || []).slice().sort(function (a, b) {
       return (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1);
+    }).filter(function (q) {
+      var k = normQ(q && q.q).replace(/[^a-z0-9\u0900-\u097f]+/g, " ").trim();
+      if (!k || seenQ[k]) return false;
+      seenQ[k] = true; return true;
     });
     body.innerHTML =
       "<div class=\"ca-hero\">" +
@@ -913,7 +978,7 @@
               "</span><span class=\"prio " + (must ? "prio-must" : "prio-should") +
               "\">" + (must ? "Must answer" : "Helpful") + "</span></div>" +
               "<label class=\"ca-q-label\" for=\"clientAnswer" + i + "\">" +
-              escHtml(q.q) + "</label>" +
+              escHtml(humanQuestion(q.q)) + "</label>" +
               "<input type=\"text\" id=\"clientAnswer" + i +
               "\" data-client-answer=\"" + i +
               "\" placeholder=\"Your answer…\" autocomplete=\"off\"></div>";
@@ -1095,7 +1160,7 @@
       "</p>" +
       ((record.answers || []).length
         ? "<ul>" + record.answers.map(function (a) {
-            return "<li>" + escHtml(a.q) + " → <b>" +
+            return "<li>" + escHtml(humanQuestion(a.q)) + " → <b>" +
                    escHtml(a.answer) + "</b></li>";
           }).join("") + "</ul>"
         : "");
@@ -1148,6 +1213,19 @@
       var matches = !!(st && st.analyzed &&
         ((request && request.id && request.id === payload.id) ||
          (briefHash && currentHash === briefHash)));
+      /* Refresh reconciliation: entries are blank after reload, but
+         the saved brief keeps its verdict. If this return link
+         belongs to a saved run, reopen that verdict first so the
+         approval lands on it (answers + approved state restored). */
+      if (!matches && payload.brief &&
+          typeof root.__BRIEFREADY_REOPEN_SAVED_BY_PROMPT__ === "function") {
+        var reopened = safe(function () {
+          return root.__BRIEFREADY_REOPEN_SAVED_BY_PROMPT__(payload.brief);
+        }, false);
+        if (reopened && st && st.analyzed &&
+            currentBriefText() === String(payload.brief || "").trim())
+          matches = true;
+      }
       var status, clarityAtImport = null;
 
       /* Answers go on record either way. */
@@ -1245,10 +1323,15 @@
       });
       renderApprovalRecord(record);
       updateScopeBaselineNote();
+      /* Approved baseline + record persist above; keep the saved
+         brief snapshot in step so a later reload + Reopen verdict
+         restores the approved state too. */
+      if (typeof root.__BRIEFREADY_UPDATE_SAVED_SNAPSHOT__ === "function")
+        safe(function () { root.__BRIEFREADY_UPDATE_SAVED_SNAPSHOT__(); });
       setText("approvalNote2",
         status === "approved"
           ? "Approved by " + payload.approver + " ✓ — baseline saved for the scope-creep guard right below the approval box."
-          : "Approval recorded as pending (" + status + "). " +
+          : "Approval recorded as pending — " + humanStatus(status) + ". " +
             (status === "pending-clarity"
               ? "Rescan verdict with the answers to re-score clarity."
               : "Debrief the loaded brief, then Rescan verdict with the answers."));
@@ -1268,6 +1351,41 @@
     if (/^en/i.test(v)) return "en-IN";
     return v || "en-IN";
   }
+  /* Recorded/uploaded voice transcript is HIDDEN by default (DEVU):
+     prompt text shows in the box only when the user types/pastes or
+     uses Speak live dictation. The hidden transcript is held here,
+     signal check + Debrief read it via the hook below, and the user
+     can explicitly reveal it with Show transcript to check it.
+     After a successful debrief it is consumed/cleared. */
+  var hiddenTranscript = "", hiddenTranscriptSource = "";
+  function setHiddenTranscript(text, sourceLabel) {
+    hiddenTranscript = String(text || "").replace(/\s+/g, " ").trim();
+    hiddenTranscriptSource = sourceLabel || "voice note";
+    if (typeof renderGate === "function") safe(function () { renderGate(); });
+    if (typeof scheduleNewEntryCheck === "function")
+      safe(function () { scheduleNewEntryCheck("brief", 60); });
+    syncFinalGates();
+  }
+  function clearHiddenTranscript(reason) {
+    var had = !!hiddenTranscript;
+    hiddenTranscript = ""; hiddenTranscriptSource = "";
+    if (reason === "debriefed" && voiceBlob) {
+      voiceTranscriptLanded = false;
+      setVoiceChip("Transcript used in the debrief ✓ — it was never " +
+        "shown in the prompt box. Transcribe again or Remove voice.");
+    } else if (had && voiceBlob && reason !== "remove") {
+      voiceTranscriptLanded = false;
+      setVoiceChip("Hidden transcript cleared — Transcribe voice to " +
+        "make it again, or Remove voice.");
+    }
+    var showBtn = el("showTranscriptBtn");
+    if (showBtn) showBtn.hidden = true;
+    if (typeof renderGate === "function") safe(function () { renderGate(); });
+  }
+  root.__BRIEFREADY_HIDDEN_TRANSCRIPT__ = function () {
+    return hiddenTranscript;
+  };
+  root.__BRIEFREADY_CLEAR_HIDDEN_TRANSCRIPT__ = clearHiddenTranscript;
   function appendTranscript(text, sourceLabel) {
     var clean = String(text || "").replace(/\s+/g, " ").trim();
     if (!clean) {
@@ -1276,15 +1394,33 @@
       setIntake("Nothing recognised from " + sourceLabel + ".");
       return false;
     }
-    setBriefText(clean, "append");
-    setIntake("Added " + clean.length + " characters from " +
-              sourceLabel + " to the brief ✓ — check it, then Debrief.");
-    say("Transcript added to the brief ✓");
+    setHiddenTranscript(clean, sourceLabel);
+    setIntake("Voice transcript ready (" + clean.length +
+              " characters, hidden) — press Debrief to use it directly, " +
+              "or Show transcript on the voice chip to check it first.");
+    say("Voice transcript ready (hidden) — press Debrief, or Show transcript to check it.");
+    return true;
+  }
+  function revealTranscript() {
+    if (!hiddenTranscript) {
+      sayError("No hidden transcript to show — record or upload a voice note first.");
+      return;
+    }
+    var text = hiddenTranscript;
+    hiddenTranscript = ""; hiddenTranscriptSource = "";
+    setBriefText(text, "append");
+    voiceTranscriptLanded = false;
+    setVoiceChip("Transcript shown in the box ✓ — check/edit it, then Debrief. " +
+                 "Remove voice clears the file/player.");
+    var showBtn = el("showTranscriptBtn");
+    if (showBtn) showBtn.hidden = true;
+    setIntake("Transcript shown — check, then Debrief.");
     var brief = el("brief");
     if (brief) safe(function () {
       brief.scrollIntoView({ behavior: "smooth", block: "center" });
+      brief.focus({ preventScroll: true });
     });
-    return true;
+    syncFinalGates();
   }
 
   /* --- WhatsApp file / paste cleaning --- */
@@ -1348,6 +1484,7 @@
 
   /* --- microphone (Web Speech API, interim results live) --- */
   var recognition = null, micWanted = false, micRestarts = 0;
+  var micErrorNote = "";
   var micBase = "", micFinal = "";
   function setMicUi(listening) {
     var btn = el("micBtn");
@@ -1364,6 +1501,12 @@
     if (finalNote) setIntake(finalNote);
   }
   function startMic() {
+    if (recorder && recorder.state === "recording") {
+      sayError("A voice note is recording — stop it first, then use Speak. " +
+               "Speak shows words live; Record keeps them hidden until Debrief.");
+      return;
+    }
+    micErrorNote = "";
     var Ctor = root.SpeechRecognition || root.webkitSpeechRecognition;
     if (!Ctor) {
       sayError("Live mic dictation is not supported in this browser — " +
@@ -1400,15 +1543,17 @@
         setIntake("No speech heard yet — keep talking, or tap Stop.");
         return;
       }
+      if (code === "aborted") return; /* user stopped: onend reports it */
       micWanted = false;
       setMicUi(false);
       var msg = {
-        "not-allowed": "Microphone permission was blocked — allow mic access for this site, or upload a voice note instead.",
-        "service-not-allowed": "Speech service is not allowed here — upload a voice note instead.",
-        "audio-capture": "No microphone was found — check the device, or upload a voice note.",
+        "not-allowed": "Microphone is blocked for this site — tap the lock / site-settings icon in the address bar, allow Microphone, then tap Speak again. Or record/upload a voice note instead.",
+        "service-not-allowed": "This browser blocked the speech service here — allow microphone + speech for this site, or record/upload a voice note instead (it transcribes on this device).",
+        "audio-capture": "No microphone was found — check the device mic is connected and not muted, or upload a voice note.",
         "network": "Speech recognition needs a network connection in this browser — check it, or upload a voice note for on-device transcription.",
         "language-not-supported": "That language is not supported by this browser's speech service — try English (India)."
-      }[code] || ("Mic dictation failed (" + code + ") — upload a voice note instead.");
+      }[code] || "Mic dictation stopped unexpectedly — try Speak again, or record/upload a voice note instead.";
+      micErrorNote = msg; /* onend must not overwrite the real reason */
       sayError(msg);
       setIntake(msg);
     };
@@ -1425,7 +1570,7 @@
         return;
       }
       setMicUi(false);
-      if (!micWanted)
+      if (!micWanted && !micErrorNote)
         setIntake("Mic stopped — transcript is in the brief box. Check it, then Debrief.");
     };
     micWanted = true;
@@ -1442,8 +1587,8 @@
   function wireMic() {
     if (!(root.SpeechRecognition || root.webkitSpeechRecognition)) {
       var mb = el("micBtn");
-      if (mb) { mb.disabled = true; mb.title = "Live dictation needs Chrome/Edge — record or upload a voice note instead"; mb.textContent = "🎙 Speak (Chrome/Edge only)"; }
-      setIntake("Live dictation needs Chrome/Edge in this browser — record or upload a voice note instead, it transcribes here.");
+      if (mb) { mb.disabled = true; mb.title = "Live dictation needs Chrome/Edge — record or upload a voice note instead"; mb.textContent = "🎙 Speak (Chrome only)"; }
+      setIntake("Speak needs Chrome/Edge — record or upload instead.");
     }
     on("micBtn", "click", function () {
       if (micWanted) stopMic("Mic stopped — transcript is in the brief box.");
@@ -1459,8 +1604,7 @@
   var transcriberPromise = null;
   function loadTranscriber() {
     if (transcriberPromise) return transcriberPromise;
-    setIntake("Loading Whisper tiny in your browser (first time " +
-              "downloads the model, ~40 MB — after that it is cached)…");
+setIntake("Loading voice model (~40 MB first time)…");
     transcriberPromise = import(WHISPER_CDN).then(function (mod) {
       var pipeline = mod.pipeline || (mod.default && mod.default.pipeline);
       if (!pipeline) throw new Error("transcription library loaded without a pipeline");
@@ -1471,11 +1615,9 @@
       return pipeline("automatic-speech-recognition", WHISPER_MODEL, {
         progress_callback: function (p) {
           if (p && p.status === "progress" && typeof p.progress === "number")
-            setIntake("Downloading Whisper tiny… " +
-                      Math.round(p.progress) + "%" +
-                      (p.file ? " (" + p.file + ")" : ""));
+setIntake("Downloading voice model… " + Math.round(p.progress) + "%");
           else if (p && p.status === "ready")
-            setIntake("Whisper tiny ready — transcribing…");
+            setIntake("Transcribing…");
         }
       });
     }).catch(function (err) {
@@ -1534,13 +1676,133 @@
     }
     return out;
   }
-  function transcribeBlob(blob, sourceLabel) {
-    if (!blob) return Promise.resolve(false);
-    if (blob.size > 50 * 1024 * 1024) {
-      sayError("That audio is over 50 MB — send a shorter voice note " +
-               "(under ~10 minutes works best).");
-      return Promise.resolve(false);
+  /* v72: an uploaded/recorded voice note works ON ITS OWN. Nothing in
+     this path reads or requires text in the brief box: picking a file
+     (or stopping a recording) shows the voice chip immediately, enables
+     Transcribe voice at once, and starts Whisper automatically. The
+     old page only LOOKED like it was asking for text — while the model
+     downloaded, the empty-box hints ("Paste a message…", "Waiting for
+     a message", greyed Debrief/Clean buttons) stayed on screen — so
+     those hints now say the voice was received and is transcribing.
+     ✕ Remove voice clears the file input, the player, the recorded
+     blob and any pending transcript (a late Whisper result for a
+     removed voice is discarded, never appended). */
+  var voiceBlob = null, voiceLabel = "", voiceRunId = 0;
+  var voiceTranscribing = false, voiceTranscriptLanded = false;
+  /* Player controls live BESIDE the player itself (not only on the
+     chip above it): whenever a voice exists / the player is shown,
+     ⇄ Change voice + ✕ Remove voice are visible and never disabled,
+     so an uploaded voice can always be deleted or replaced. */
+  function syncVoicePlayerControls() {
+    var wrap = el("voicePlayer");
+    var audio = el("intakeAudio");
+    var hasVoice = !!voiceBlob ||
+      !!(audio && !audio.hidden && audio.getAttribute("src"));
+    if (wrap) wrap.hidden = !hasVoice;
+    ["changeVoiceBtn", "removeVoicePlayerBtn"].forEach(function (id) {
+      var b = el(id);
+      if (b) { b.disabled = false; b.removeAttribute("disabled"); }
+    });
+  }
+  function changeVoice() {
+    /* Clear file/player/transcript first (input reset too, so picking
+       the SAME file again fires change), then open the picker. */
+    clearVoiceSilent();
+setIntake("Pick replacement voice.");
+    var input = el("voiceFileInput");
+    if (input) { safe(function () { input.value = ""; }); input.click(); }
+    else sayError("Voice-note file input is missing from this page build.");
+  }
+  function setVoiceChip(stateText) {
+    var chip = el("voiceChip");
+    if (!chip) return;
+    chip.hidden = !voiceBlob && !(recorder && recorder.state === "recording");
+    var name = el("voiceChipName");
+    if (name) name.textContent = "🎧 " + (voiceLabel || "Voice note");
+    var st = el("voiceChipState");
+    if (st && stateText != null) st.textContent = stateText;
+    var tBtn = el("transcribeVoiceBtn");
+    if (tBtn) {
+      tBtn.disabled = !voiceBlob || voiceTranscribing;
+      tBtn.textContent = voiceTranscribing ? "Transcribing…"
+        : voiceTranscriptLanded ? "Transcribe again" : "Transcribe voice";
     }
+    var rBtn = el("removeVoiceBtn");
+    if (rBtn) rBtn.disabled = false; /* remove is ALWAYS available */
+    var showBtn = el("showTranscriptBtn");
+    if (showBtn) showBtn.hidden = !hiddenTranscript;
+    syncVoicePlayerControls();
+  }
+  function voiceHints(msg) {
+    /* Replace the empty-box "paste a message" hints while a voice is
+       being transcribed so the page never asks for text it doesn't need. */
+    setIntake(msg);
+    var hint = el("debriefHint");
+    if (hint) hint.textContent = "Voice received — no text needed.";
+    var gate = el("gateMsg");
+    if (gate && !(el("brief") && String(el("brief").value || "").trim())) {
+gate.textContent = "Voice received — transcribing…";
+      gate.className = "";
+    }
+    var ai = el("aiStatus");
+if (ai) ai.innerHTML = "<b>Voice received.</b>";
+  }
+  function clearVoice(note) {
+    voiceRunId++; /* any in-flight transcript for this voice is discarded */
+    hiddenTranscript = ""; hiddenTranscriptSource = "";
+    stopRecordTimer();
+    setRecordUi(false);
+    voiceBlob = null; voiceLabel = "";
+    voiceTranscribing = false; voiceTranscriptLanded = false;
+    recordChunks = [];
+    if (recorder && recorder.state === "recording") {
+      recordDiscard = true;
+      safe(function () { recorder.stop(); });
+    }
+    ["voiceFileInput", "waFileInput"].forEach(function (id) {
+      var input = el(id);
+      if (input) safe(function () { input.value = ""; });
+    });
+    var audio = el("intakeAudio");
+    if (audio) safe(function () {
+      if (audio.pause) audio.pause();
+      if (audio.dataset && audio.dataset.objectUrl) {
+        URL.revokeObjectURL(audio.dataset.objectUrl);
+        delete audio.dataset.objectUrl;
+      }
+      audio.removeAttribute("src");
+      if (audio.load) audio.load();
+      audio.hidden = true;
+    });
+    setVoiceChip("");
+var msg = note || "Voice removed ✓";
+    setIntake(msg);
+    say("Voice removed ✓");
+    if (typeof renderGate === "function") safe(function () { renderGate(); });
+  }
+  function clearVoiceSilent() {
+    voiceRunId++;
+    hiddenTranscript = ""; hiddenTranscriptSource = "";
+    voiceBlob = null; voiceLabel = "";
+    voiceTranscribing = false; voiceTranscriptLanded = false;
+    var audio = el("intakeAudio");
+    if (audio) safe(function () {
+      if (audio.pause) audio.pause();
+      if (audio.dataset && audio.dataset.objectUrl) {
+        URL.revokeObjectURL(audio.dataset.objectUrl);
+        delete audio.dataset.objectUrl;
+      }
+      audio.removeAttribute("src");
+      if (audio.load) audio.load();
+      audio.hidden = true;
+    });
+    ["voiceFileInput", "waFileInput"].forEach(function (id) {
+      var input = el(id);
+      if (input) safe(function () { input.value = ""; });
+    });
+    setVoiceChip("");
+  }
+  function showVoicePlayer(blob) {
     var audio = el("intakeAudio");
     if (audio && root.URL && URL.createObjectURL) {
       safe(function () {
@@ -1552,16 +1814,50 @@
         if (audio.controls !== undefined) audio.controls = true;
       });
     }
-    setIntake("Decoding " + sourceLabel + "…");
+    syncVoicePlayerControls();
+  }
+  function transcribeBlob(blob, sourceLabel) {
+    if (!blob) return Promise.resolve(false);
+    sourceLabel = sourceLabel || "voice note";
+    /* Chip + player first, before ANY validation, so the uploaded
+       voice is always visible and removable — even if it then fails. */
+    voiceBlob = blob; voiceLabel = sourceLabel;
+    voiceTranscriptLanded = false;
+    var runId = ++voiceRunId;
+    showVoicePlayer(blob);
+    if (!blob.size) {
+      voiceTranscribing = false;
+      setVoiceChip("Empty file — remove it.");
+      sayError("That audio file is empty (0 bytes) — pick the voice note again, or record one.");
+      setIntake("Empty audio — remove and retry.");
+      return Promise.resolve(false);
+    }
+    if (blob.size > 50 * 1024 * 1024) {
+      voiceTranscribing = false;
+      setVoiceChip("Over 50 MB — send shorter.");
+      sayError("That audio is over 50 MB — send a shorter voice note " +
+               "(under ~10 minutes works best).");
+      setIntake("Audio over 50 MB — send shorter.");
+      return Promise.resolve(false);
+    }
+    voiceTranscribing = true;
+    hiddenTranscript = ""; hiddenTranscriptSource = "";
+    setVoiceChip("Transcribing… transcript hidden.");
+voiceHints("Voice received — transcribing…");
+    function stale() { return runId !== voiceRunId; }
     return blob.arrayBuffer()
-      .then(decodeTo16kMono)
+      .then(function (buf) {
+        if (stale()) return null;
+        return decodeTo16kMono(buf);
+      })
       .then(function (samples) {
+        if (stale() || !samples) return null;
         var seconds = Math.round(samples.length / 16000);
-        setIntake("Audio decoded (" + seconds + "s, 16 kHz mono) — " +
-                  "loading Whisper tiny…");
+voiceHints("Voice " + seconds + "s — loading model…");
+        setVoiceChip(seconds + "s — transcribing…");
         return loadTranscriber().then(function (transcriber) {
-          setIntake("Transcribing " + seconds + "s with Whisper tiny " +
-                    "on this device — long notes take a while…");
+          if (stale()) return null;
+voiceHints("Transcribing " + seconds + "s… Remove cancels.");
           var lang = voiceLangValue() === "hi-IN" ? "hindi" : "english";
           return transcriber(samples, {
             language: lang,
@@ -1573,16 +1869,28 @@
         });
       })
       .then(function (out) {
+        if (stale() || out == null) return false; /* removed mid-run */
+        voiceTranscribing = false;
         var text = typeof out === "string" ? out : (out && out.text) || "";
-        return appendTranscript(text, sourceLabel);
+        var landed = appendTranscript(text, sourceLabel);
+        voiceTranscriptLanded = !!landed;
+        setVoiceChip(landed
+          ? "Transcript ready (hidden) ✓"
+          : "No speech recognised — retry or remove.");
+        if (landed && typeof renderGate === "function")
+          safe(function () { renderGate(); });
+        return landed;
       })
       .catch(function (err) {
+        if (stale()) return false; /* removed mid-run: stay silent */
+        voiceTranscribing = false;
         var msg = "Transcription failed: " +
           (err && err.message ? err.message : String(err)) +
-          ". Nothing was added to the brief. Try Chrome, a shorter " +
-          "note, .mp3/.wav, or the mic button.";
+          ". Retry or remove voice.";
+        setVoiceChip("Failed — retry or remove.");
         sayError(msg);
         setIntake(msg);
+        if (typeof renderGate === "function") safe(function () { renderGate(); });
         return false;
       });
   }
@@ -1594,62 +1902,170 @@
     });
     on("voiceFileInput", "change", function (e) {
       var file = e.target.files && e.target.files[0];
+      /* Keep the File object, reset the input so picking the SAME file
+         again (after Remove) still fires change. No brief text is
+         checked here — the file alone starts transcription. */
       e.target.value = "";
       if (file) transcribeBlob(file, file.name);
     });
+    on("transcribeVoiceBtn", "click", function () {
+      if (!voiceBlob) {
+        sayError("Upload or record voice first.");
+        return;
+      }
+      if (!voiceTranscribing) transcribeBlob(voiceBlob, voiceLabel);
+    });
+    on("removeVoiceBtn", "click", function () { clearVoice(); });
+    on("removeVoicePlayerBtn", "click", function () { clearVoice(); });
+    on("changeVoiceBtn", "click", changeVoice);
+    on("showTranscriptBtn", "click", revealTranscript);
   }
 
-  /* --- record a voice note, then transcribe the same way --- */
+  /* --- record a voice note, then transcribe the same way ---
+     Record is REAL audio capture (MediaRecorder), never live
+     dictation: no words appear while recording, the transcript
+     stays hidden after stop, and Debrief reads it internally
+     (Show transcript reveals it only on explicit click). Speak is
+     the live-dictation button; the two never run together. */
   var recorder = null, recordChunks = [], recordStream = null;
+  var recordDiscard = false, recordTimer = null, recordStartedAt = 0;
   function setRecordUi(recording) {
     var btn = el("recordBtn");
     if (!btn) return;
     btn.setAttribute("aria-pressed", recording ? "true" : "false");
+    btn.dataset.recording = recording ? "1" : "";
     if (!btn.dataset.label) btn.dataset.label = btn.textContent.trim();
-    btn.textContent = recording ? "■ Stop & transcribe" : btn.dataset.label;
+    btn.textContent = recording ? "Stop & transcribe" : btn.dataset.label;
+  }
+  function stopRecordTimer() {
+    if (recordTimer) { clearInterval(recordTimer); recordTimer = null; }
+  }
+  function recordElapsedText() {
+    var secs = Math.max(0, Math.floor((Date.now() - recordStartedAt) / 1000));
+    return Math.floor(secs / 60) + ":" +
+      ("0" + (secs % 60)).slice(-2);
+  }
+  function pickRecorderMime() {
+    var candidates = ["audio/webm;codecs=opus", "audio/webm",
+                      "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"];
+    if (!root.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        if (MediaRecorder.isTypeSupported(candidates[i]))
+          return candidates[i];
+      } catch (e) { /* try the next */ }
+    }
+    return "";
+  }
+  function micAccessError(err, action) {
+    var name = (err && err.name) || "";
+    if (name === "NotAllowedError" || name === "SecurityError" ||
+        name === "PermissionDeniedError")
+      return "Microphone is blocked for this site — tap the lock / " +
+        "site-settings icon in the address bar, allow Microphone, " +
+        "then tap " + action + " again. Or upload a voice note instead.";
+    if (name === "NotFoundError" || name === "OverconstrainedError" ||
+        name === "DevicesNotFoundError")
+      return "No microphone was found on this device — connect/unmute " +
+        "a mic, or upload a voice note instead.";
+    if (name === "NotReadableError" || name === "TrackStartError")
+      return "The microphone is busy (another app/tab may be using it) — " +
+        "close that, then tap " + action + " again, or upload a voice note.";
+    if (name === "AbortError")
+      return "Microphone start was interrupted — tap " + action +
+        " again, or upload a voice note.";
+    return "Microphone could not start — check mic permission for this " +
+      "site, or upload a voice note instead.";
   }
   function wireRecord() {
     on("recordBtn", "click", function () {
       if (recorder && recorder.state === "recording") {
-        recorder.stop();
+        safe(function () { recorder.stop(); });
+        return;
+      }
+      if (voiceTranscribing) {
+        sayError("A voice note is still transcribing — wait for it, or ✕ Remove voice first.");
+        return;
+      }
+      if (micWanted) stopMic(); /* dictation off: Record never shows live words */
+      if (root.isSecureContext === false) {
+        sayError("Recording needs a secure page (https or localhost) — " +
+                 "open BriefReady over https, or upload a voice note.");
+        setIntake("Recording blocked: this page is not a secure context.");
         return;
       }
       if (!root.MediaRecorder || !navigator.mediaDevices ||
           !navigator.mediaDevices.getUserMedia) {
         sayError("Recording is not supported in this browser — upload " +
-                 "a voice note or use the mic dictation button.");
+                 "a voice note, or use Speak (live dictation, Chrome/Edge).");
         return;
       }
       navigator.mediaDevices.getUserMedia({ audio: true })
         .then(function (stream) {
           recordStream = stream;
           recordChunks = [];
-          recorder = new MediaRecorder(stream);
+          recordDiscard = false;
+          var mime = pickRecorderMime();
+          try {
+            recorder = mime ? new MediaRecorder(stream, { mimeType: mime })
+                            : new MediaRecorder(stream);
+          } catch (e) {
+            recorder = new MediaRecorder(stream);
+          }
           recorder.ondataavailable = function (e) {
             if (e.data && e.data.size) recordChunks.push(e.data);
           };
+          recorder.onerror = function () {
+            stopRecordTimer();
+            setRecordUi(false);
+            sayError("Recording hit a problem and stopped — try Record again, or upload a voice note.");
+            setIntake("Recording failed — nothing was transcribed.");
+          };
           recorder.onstop = function () {
+            stopRecordTimer();
             setRecordUi(false);
             safe(function () {
               recordStream.getTracks().forEach(function (t) { t.stop(); });
             });
-            var blob = new Blob(recordChunks,
-              { type: recorder.mimeType || "audio/webm" });
+            var chunks = recordChunks;
+            var type = (recorder && recorder.mimeType) || mime || "audio/webm";
             recorder = null;
-            if (!blob.size) {
-              sayError("The recording was empty — try again closer to the mic.");
+            recordChunks = [];
+            if (recordDiscard) { /* ✕ Remove voice while recording */
+              recordDiscard = false;
+              setVoiceChip("");
               return;
             }
+            var blob = new Blob(chunks, { type: type });
+            if (!blob.size) {
+              sayError("The recording was empty — try again closer to the mic.");
+              setVoiceChip("");
+              setIntake("Empty recording — nothing to transcribe.");
+              return;
+            }
+            /* Player + chip appear, transcript stays hidden. */
             transcribeBlob(blob, "your recording");
           };
-          recorder.start();
+          recorder.start(250); /* real audio chunks every 250ms */
+          recordStartedAt = Date.now();
           setRecordUi(true);
-          setIntake("Recording… tap Stop & transcribe when done.");
+          voiceLabel = "your recording";
+setVoiceChip("Recording… 0:00 — transcript hidden.");
+setIntake("Recording… 0:00 — speak now.");
+          stopRecordTimer();
+          recordTimer = setInterval(function () {
+            if (!recorder || recorder.state !== "recording") {
+              stopRecordTimer(); return;
+            }
+            var t = recordElapsedText();
+setVoiceChip("Recording… " + t + " — transcript hidden.");
+setIntake("Recording… " + t);
+          }, 500);
         })
         .catch(function (err) {
-          sayError("Microphone access failed (" +
-                   (err && err.name ? err.name : err) +
-                   ") — allow mic access, or upload a voice note.");
+          var msg = micAccessError(err, "Record");
+          sayError(msg);
+          setIntake(msg);
         });
     });
   }
@@ -1668,7 +2084,7 @@
     if (url && incoming.indexOf(url) === -1) incoming += "\n" + url;
     if (looksLikeWhatsApp(incoming)) incoming = cleanWhatsApp(incoming);
     if (incoming && setBriefText(incoming, "append")) {
-      setIntake("Shared text loaded into the brief ✓ — check it, then Debrief.");
+      setIntake("Shared text loaded ✓ — check, then Debrief.");
       say("Shared message loaded ✓");
     }
     /* Drop the query so a reload does not append it twice. */
@@ -1721,7 +2137,7 @@
       (typeof base.clarity === "number"
         ? " · clarity " + base.clarity + "/100" : "") +
       (base.status && base.status !== "approved"
-        ? " · ⚠ approval still " + base.status +
+        ? " · ⚠ approval still " + humanStatus(base.status) +
           " — finish the rescan before treating this as final"
         : " ✓");
   }
@@ -1834,7 +2250,10 @@
               return i.type === type;
             });
             if (!group.length) return "";
-            return "<h4>" + type + " (" + group.length + ")</h4><ul>" +
+            return "<h4>" + ({CONTRADICTION:"Contradicts the approved brief",
+              NEW:"New scope", CHANGED:"Changed scope",
+              SAME:"Already approved"}[type] || humanText(type)) +
+              " (" + group.length + ")</h4><ul>" +
               group.map(function (i) {
                 return "<li><b>" + escHtml(i.text) + "</b>" +
                   (i.baselineText
@@ -2015,9 +2434,23 @@
       return true;
     }
     if (approved) {
-      hideIntro();
+      hideIntroForImport();
       importApproval(approved[1]);
       return true;
+    }
+    /* Back/forward away from a client link: leave isolation and
+       return to the normal cover-first workspace. */
+    if (doc && doc.body &&
+        doc.body.classList.contains("client-approval-mode")) {
+      doc.body.classList.remove("client-approval-mode", "app-entered");
+      doc.body.classList.add("intro-open");
+      if (doc.documentElement)
+        doc.documentElement.classList.remove("client-approval-mode");
+      root.__BRIEFREADY_CLIENT_APPROVAL__ = false;
+      var wrap = el("clientApproval");
+      if (wrap) wrap.hidden = true;
+      if (typeof root.__BRIEFREADY_SHOW_INTRO__ === "function")
+        safe(function () { root.__BRIEFREADY_SHOW_INTRO__(); });
     }
     return false;
   }
@@ -2087,6 +2520,19 @@
     var brief = el("brief");
     var clean = el("cleanWaBtn");
     if (clean) clean.disabled = !(brief && String(brief.value || "").trim());
+    /* v72: voice upload/record/transcribe/remove are NEVER gated on
+       brief text — a voice note works with an empty box. Only the
+       WhatsApp-clean button above needs pasted text. */
+    ["voiceFileBtn", "recordBtn", "removeVoiceBtn",
+     "changeVoiceBtn", "removeVoicePlayerBtn"].forEach(function (id) {
+      var b = el(id);
+      if (b && b.disabled) b.disabled = false;
+    });
+    var tBtn = el("transcribeVoiceBtn");
+    if (tBtn) tBtn.disabled = !voiceBlob || voiceTranscribing;
+    var showBtn = el("showTranscriptBtn");
+    if (showBtn) showBtn.hidden = !hiddenTranscript;
+    syncVoicePlayerControls();
   }
   function init() {
     if (!doc) return;
@@ -2096,12 +2542,53 @@
     wireVoiceFile();
     wireRecord();
     wireScope();
+    /* v72 reload-clears-entries: approval/scope/intake text from a
+       previous session (or browser form-restore) never survives a
+       fresh load. Saved briefs, the approval record and the approved
+       baseline are device history and stay. Share-target text and
+       #approve=/#approved= links are handled AFTER this, below. */
+    lastApprovalLink = "";
+    lastScopeResult = null;
+    ["approvalLinkOut", "importApprovalText", "scopeInput"].forEach(function (id) {
+      var n = el(id);
+      if (n && "value" in n) n.value = "";
+    });
+    var scopeRes = el("scopeResult");
+    if (scopeRes) scopeRes.innerHTML = "";
+    var waLink = el("waApprovalLink");
+    if (waLink) { waLink.hidden = true; if (waLink.dataset) delete waLink.dataset.waUrl; }
+    clearVoiceSilent();
     syncFinalGates();
     setInterval(syncFinalGates, 700);
     on("scopeInput", "input", syncFinalGates);
     on("brief", "input", syncFinalGates);
     handleShareTarget();
     handleHash();
+    /* bfcache restore: scripts do not re-run, so wipe voice/hidden
+       transcript/approval session state here too (Saved briefs,
+       approval record and baseline are device history and stay).
+       The isolated client view is left alone. */
+    if (root.addEventListener)
+      root.addEventListener("pageshow", function (e) {
+        if (!e || !e.persisted) return;
+        if (doc.body && doc.body.classList.contains("client-approval-mode"))
+          return;
+        if (recorder && recorder.state === "recording") {
+          recordDiscard = true;
+          safe(function () { recorder.stop(); });
+        }
+        stopRecordTimer();
+        setRecordUi(false);
+        if (micWanted) stopMic();
+        clearVoiceSilent();
+        lastApprovalLink = "";
+        ["approvalLinkOut", "importApprovalText", "scopeInput"]
+          .forEach(function (id) {
+            var n = el(id);
+            if (n && "value" in n) n.value = "";
+          });
+        syncFinalGates();
+      });
     if (root.addEventListener)
       root.addEventListener("hashchange", handleHash);
   }
@@ -2116,7 +2603,19 @@
     importApproval: importApproval,
     checkScope: checkScope,
     transcribeBlob: transcribeBlob,
-    getBaseline: getBaseline
+    clearVoice: clearVoice,
+    changeVoice: changeVoice,
+    voiceState: function () { return { hasVoice: !!voiceBlob, label: voiceLabel, transcribing: voiceTranscribing, landed: voiceTranscriptLanded,
+      recording: !!(recorder && recorder.state === "recording"),
+      hiddenTranscript: hiddenTranscript }; },
+    hiddenTranscript: function () { return hiddenTranscript; },
+    revealTranscript: revealTranscript,
+    getBaseline: getBaseline,
+    /* Test hook (like __BRIEFREADY_HANDOFF__): lets a harness stub
+       Whisper so the voice-alone flow can be verified headless. */
+    setTranscriberForTest: function (fn) {
+      transcriberPromise = fn ? Promise.resolve(fn) : null;
+    }
   };
 
   if (doc) {

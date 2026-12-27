@@ -217,3 +217,74 @@ scope-creep guard now sits directly after the approval-link box.
 ## v71 — best-available preview (not pushed yet)
 - SVG art is scored, not hard-gated: bold art wins the model race immediately; weak art is held 12s for a bolder model, then returned as best-available (`meta.svgWeakFallback`). Weak art alone never fails the preview; 502 only when no model returns a valid preview.
 - Copy link is never hard-disabled (live v70 stayed greyed, likely stale cached JS): clickable always, click validates with exact error, `.is-ready`/aria-disabled show state. All asset cache versions bumped to v71.
+
+## v72 — voice-note fix + reload clears entries (not pushed yet)
+- **Voice note works on its own**: picking a voice-note file (or stopping
+  a recording) shows the voice chip + player immediately, enables
+  **Transcribe voice** at once and starts Whisper automatically — the
+  brief box can stay completely empty, nothing in the path requires
+  text. (The old page only *looked* like it was asking for text: while
+  the ~40 MB model downloaded, the empty-box hints — "Paste a message…",
+  "Waiting for a message", greyed Debrief/Clean — stayed on screen.
+  Those hints now say "Voice note received — transcribing, no text
+  needed".) Voice upload/record/transcribe/remove buttons are never
+  gated on brief text; only Clean WhatsApp needs pasted text. Real
+  failures (empty file, over 50 MB, decode/model errors) show the exact
+  reason in the top banner and keep the voice for retry/removal.
+- **✕ Remove voice**: always-available button on the voice chip clears
+  the file input, the audio player, the recorded blob and any pending
+  transcript (removing mid-transcription discards the late result;
+  removing mid-recording discards the recording). The same file can be
+  re-uploaded straight after. Transcript text already landed in the
+  brief box stays (Clear removes it) — the status line says so.
+- **Reload clears every entry**: the v57 draft autosave/restore is
+  removed (old `briefready-draft-v57` key deleted on load, nothing
+  typed is written to storage) and a fresh load starts empty — brief,
+  client name, logo/product attachments, reference screenshots/links,
+  verdict/results, answers, approval/scope/intake text, preview edit
+  box and popup, saved-briefs search; browser form-restore is wiped
+  too (`autocomplete="off"` + explicit clear). Kept as device history:
+  Saved briefs with previews, approval record + approved baseline,
+  theme, last layout. Cover-first unchanged; PWA share-target text and
+  `#approve=`/`#approved=` links still load onto the cleared page.
+- All asset cache versions bumped to `20261226-criticfix-v73`.
+
+## Server notes (critic fixes, no version bump)
+- `api/scope.js` accepts the frontend's field names (`newMessage`/`message`/
+  `text`, plus `newRequest`) — reading only `newRequest` was the root cause of
+  scope-check 400s. The baseline's `rejected` list is preserved server-side,
+  and an explicit-feature guard (payment, loyalty, Hindi version, blog...)
+  upgrades/adds items the model calls "same" or omits: not in the baseline =
+  NEW, in the rejected list = CONTRADICTION. If every model fails, a labelled
+  deterministic server fallback answers instead of a 502; it biases safe
+  (unmatched clauses are new scope, never "same").
+- `api/preview.js` derives a completeness checklist server-side (nav labels,
+  every confirmed section/page, primary CTA, confirmed form, every named
+  colour incl. terracotta/sage/rust, footer, closed document). Candidates are
+  scored before repair; complete designs win the race at once, incomplete or
+  weak-SVG ones are held best-available for a grace window, and the winner is
+  repaired only for missing pieces (nav/sections/CTA/`role="form"` block —
+  the frontend sanitiser strips `<form>` tags — footer, closing tags, colour
+  bar). `meta.completeness` reports score/missing/repaired. Brief JSON is
+  curated (no 6k mid-JSON truncation) and the output budget raised so
+  sections are not cut off.
+- `api/analyze.js` evidence-checks every baseline field and deterministically
+  backfills name/location/pages/budget/deadline/purpose+primary action/
+  colours/rejected features from the client's own words when the model drops
+  them; unknowns never re-ask known facts.
+- All three endpoints share the frontend's signal/gibberish gate (keyboard
+  mash, lorem, word-loops and no-signal filler get 400 before any AI call;
+  Hindi/Hinglish/Devanagari and short legit messages pass) and humanize raw
+  keys in human-facing output (`primaryGoal` -> "purpose / main action").
+
+## v73 — critic fixes + theme/voice/prompt rules (not pushed yet)
+Build `20261226-criticfix-v73`. Scope guard field fix + explicit-feature guard + labelled fallback (never greenlights new/rejected); preview completeness checklist/repair, all named colours; baseline extraction backfill; gibberish gate + human labels. White/light default, 4s curved-arrow "try dark theme" hint. Reload clears prompt/entries (form-restore/bfcache), only Saved briefs/previews + approval baseline + theme survive; saved verdict snapshot reopenable. Approval link isolated client view. Record = real audio, transcript hidden (Show transcript to reveal), Speak/typed text visible, prompt box cleared after debrief. Handoff locked below clarity 70. Voice player now carries prominent ⇄ Change voice + ✕ Remove voice buttons beside the player itself (always visible/enabled while a voice exists); Change clears file/player/transcript and reopens the picker (same file re-uploads), Remove clears all three. Build suffix `20261226-criticfix-v73-voiceplayer`.
+
+## v74 — compact first screen (not pushed yet)
+Build `20261226-compact-v74`. After Start, all inputs (brief, client name,
+logo/product attach, WhatsApp/voice controls, samples, reference screenshots
+and links) are compacted into the first viewport on desktop and phone; only
+many attachments/references push the page down, and those lists cap + scroll
+internally. One ticker strip, smaller hero/nav/buttons/player, one-line voice
+help/status/error copy (no duplicated status across hint/AI/signal), and the
+AI/signal info strip sits after the inputs. All v73 features unchanged.

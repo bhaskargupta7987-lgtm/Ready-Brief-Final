@@ -2269,3 +2269,331 @@ footer .stack{max-width:72ch;line-height:1.6}
 /* v71 copy-link readiness (never hard-disabled) */
 #copyApprovalBtn{opacity:.65}
 #copyApprovalBtn.is-ready{opacity:1}
+
+/* v72 voice-note chip: uploaded/recorded voice is visible + removable */
+.voice-chip{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;border:1.5px solid var(--violet,#6e24e9);border-radius:14px;background:var(--bg-subtle,var(--surface))}
+.voice-chip[hidden]{display:none}
+.voice-chip-name{font-weight:750;overflow-wrap:anywhere;min-width:0}
+.voice-chip-state{color:var(--muted);font-size:.9rem;flex:1 1 160px}
+#transcribeVoiceBtn{background:var(--grad);color:#fff;border-color:transparent;font-weight:750}
+#transcribeVoiceBtn:disabled{opacity:.55;cursor:wait}
+#removeVoiceBtn{font-weight:750;border-color:#fa516d;color:#d6336c;background:transparent}
+#removeVoiceBtn:hover{background:#fa516d;color:#fff}
+@media(max-width:640px){.voice-chip button{flex:1 1 100%}}
+
+/* ===== Post-v72 fixes (no version bump yet) ===== */
+/* Light is the default theme; the select is the "theme button" the
+   one-time curved-arrow hint points at. */
+.nav .theme{position:relative}
+.theme-hint{position:absolute;top:calc(100% + 10px);right:2px;z-index:950;
+  display:flex;align-items:flex-end;gap:2px;pointer-events:none;
+  color:var(--violet,#6e24e9);font-weight:750;font-size:.92rem;white-space:nowrap;
+  animation:themeHintPop .45s cubic-bezier(.2,1.4,.4,1) both}
+.theme-hint[hidden]{display:none!important}
+.theme-hint span{background:var(--surface,#fff);border:1.5px solid var(--violet,#6e24e9);
+  border-radius:999px;padding:5px 12px;box-shadow:0 10px 26px rgba(110,36,233,.25)}
+.theme-hint-arrow{width:40px;height:36px;flex:none;margin-bottom:14px;
+  animation:themeHintBob 1s ease-in-out infinite alternate}
+@keyframes themeHintPop{from{opacity:0;transform:translateY(-14px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes themeHintBob{from{transform:translateY(0) rotate(-3deg)}to{transform:translateY(-5px) rotate(2deg)}}
+.theme-hint.leaving{transition:opacity .35s ease,transform .35s ease;opacity:0;transform:translateY(-8px)}
+@media(prefers-reduced-motion:reduce){.theme-hint,.theme-hint-arrow{animation:none}}
+
+/* Isolated client approval view (#approve=…): no splash, no
+   workspace/samples/saved/footer/popups — only the client section. */
+html.client-approval-mode .intro,
+body.client-approval-mode .intro,
+body.client-approval-mode header.nav,
+body.client-approval-mode .ticker,
+body.client-approval-mode main.wrap > *:not(#clientApproval),
+body.client-approval-mode .preview-popup,
+body.client-approval-mode .new-entry-popup,
+body.client-approval-mode .analysing,
+body.client-approval-mode .theme-hint{display:none!important}
+body.client-approval-mode main.wrap{padding-top:28px}
+body.client-approval-mode #clientApproval{display:block}
+
+/* Voice chip: explicit transcript reveal + recording state. The
+   recorded/uploaded transcript itself is never auto-shown. */
+#showTranscriptBtn{font-weight:750}
+#recordBtn[data-recording="1"]{border-color:#fa516d;color:#d6336c;font-weight:800}
+#recordBtn[data-recording="1"]::before{content:"● ";color:#fa516d;
+  animation:recordPulse 1s ease-in-out infinite alternate}
+@keyframes recordPulse{from{opacity:.35}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#recordBtn[data-recording="1"]::before{animation:none}}
+
+/* Stale preview popup must not cover the Debrief button: it compacts
+   to title + actions shortly after becoming ready (hover/focus
+   expands it again), and typing/focusing a new prompt dismisses it. */
+.preview-popup.is-compact .pp-sub,
+.preview-popup.is-compact .pp-meta,
+.preview-popup.is-compact .pp-edit{display:none}
+.preview-popup.is-compact:hover .pp-sub,
+.preview-popup.is-compact:focus-within .pp-sub,
+.preview-popup.is-compact:hover .pp-meta,
+.preview-popup.is-compact:focus-within .pp-meta,
+.preview-popup.is-compact:hover .pp-edit:not([hidden]),
+.preview-popup.is-compact:focus-within .pp-edit:not([hidden]){display:block}
+@media(max-width:560px){
+  .preview-popup{max-height:46dvh;overflow-y:auto}
+  .new-entry-popup{max-height:46dvh;overflow-y:auto}
+}
+
+/* Saved briefs: reopen-verdict is the primary restore action. */
+.saved-actions .saved-reopen{background:var(--grad);border-color:transparent;color:#fff;font-weight:750}
+.saved-actions .saved-reopen:disabled{opacity:.55}
+
+/* v73 voice-player controls: Change/Remove BESIDE the player, always */
+.voice-player{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px;padding:10px;border:1.5px solid var(--violet,#6e24e9);border-radius:16px;background:var(--bg-subtle,var(--surface))}
+.voice-player[hidden]{display:none!important}
+.voice-player audio{flex:1 1 260px;min-width:min(260px,100%);width:auto;margin:0}
+.voice-player-actions{display:flex;flex-wrap:wrap;gap:10px;flex:0 1 auto}
+.voice-player-actions button{min-height:48px;padding:10px 18px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer}
+#changeVoiceBtn{background:var(--grad);color:#fff;border:1.5px solid transparent}
+#removeVoicePlayerBtn{background:#fa516d;color:#fff;border:1.5px solid #fa516d}
+#changeVoiceBtn:hover,#removeVoicePlayerBtn:hover{filter:brightness(1.08)}
+#changeVoiceBtn:focus-visible,#removeVoicePlayerBtn:focus-visible{outline:3px solid var(--violet,#6e24e9);outline-offset:2px}
+@media(max-width:640px){.voice-player audio{flex:1 1 100%}.voice-player-actions{flex:1 1 100%}.voice-player-actions button{flex:1 1 0}}
+
+/* ===== v74 compact first screen: inputs first, info after =====
+   Goal: after Start, every input is visible in the first viewport on
+   desktop and phone. Only many attachments/refs may push the page
+   down; their lists also cap + scroll internally. */
+.nav-in{min-height:52px;padding-block:6px}
+.logo{font-size:1.08rem}.logo-mark{width:30px;height:30px}
+.nav nav a{padding:.32rem .62rem;font-size:.86rem}
+.nav select{min-height:36px;padding:.3rem .6rem}
+.ticker{margin-top:0;transform:none}
+.ticker.t2{display:none!important} /* one strip is enough */
+.ticker-track{padding:5px 14px;font-size:.72rem;gap:22px}
+.hero{padding:14px 0 18px}
+.hero-head{display:flex;align-items:end;justify-content:space-between;gap:18px;margin:0 0 10px}
+.hero-head>div{display:flex;align-items:baseline;gap:16px;min-width:0}
+.hero-eyebrow{margin:0;white-space:nowrap;font-size:.72rem}
+.hero-head h1{font-size:clamp(2rem,3.4vw,3rem);line-height:1;white-space:nowrap}
+.hero-head .lede{margin:0;font-size:1rem;line-height:1.3;text-align:right}
+.scanner{grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr);gap:14px 28px;
+  padding:16px 18px;border-radius:20px;align-items:start}
+.tool-main{display:flex;flex-direction:column;gap:8px}
+.tool-side{gap:12px}
+.client-said{font-size:.72rem;line-height:1}
+.client-name-row{margin:0}
+.client-name-row input{min-height:36px;padding:.42rem .75rem;border-radius:10px}
+.scanner textarea#brief{min-height:88px;height:88px;padding:11px 13px;
+  font-size:1.08rem;line-height:1.35;border-radius:14px;resize:vertical}
+.scan-row{display:flex;align-items:center;gap:8px;margin:0;flex-wrap:wrap}
+.scan-row button{min-height:40px;padding:.5rem 1rem;font-size:.98rem}
+.scan-row button.primary{padding:.55rem 1.25rem;font-size:1rem}
+#charCount{font-size:.8rem;white-space:nowrap}
+#debriefHint{margin:0;font-size:.86rem;line-height:1.3}
+.attach-box{margin:0;padding:0}
+.attach-row{display:flex;align-items:center;gap:8px;margin:0;flex-wrap:wrap}
+.attach-row button{min-height:36px;padding:.42rem .8rem;font-size:.9rem}
+.attach-row .sub{font-size:.82rem}
+.attach-thumbs{margin-top:6px;gap:6px;max-height:76px;overflow:auto}
+.attach-thumb{width:82px}.attach-thumb img{height:42px}
+.intake-box{margin:0;padding:10px 12px;border-radius:14px}
+.tool-label{margin:0 0 7px;font-size:.72rem}
+.intake-row{display:grid;grid-template-columns:1fr 1fr auto minmax(150px,1.15fr);
+  gap:7px;margin:0 0 7px;align-items:stretch}
+.intake-row:last-of-type{grid-template-columns:1fr 1fr 1fr;margin-bottom:0}
+.intake-row button,.intake-row select{min-height:38px;padding:.42rem .65rem;
+  font-size:.9rem;min-width:0;width:100%;max-width:none}
+.voice-lang-label{align-self:center;font-size:.82rem;white-space:nowrap}
+.intake-help,#intakeStatus{margin:7px 0 0;font-size:.84rem;line-height:1.35}
+#intakeStatus{color:var(--muted)}
+.voice-chip{gap:7px;margin-top:8px;padding:8px 10px;border-radius:12px}
+.voice-chip-name{font-size:.88rem;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.voice-chip-state{font-size:.84rem;flex:1 1 120px}
+.voice-chip button{min-height:34px;padding:.38rem .7rem;font-size:.86rem}
+.voice-player{gap:8px;margin-top:8px;padding:7px 9px;border-radius:12px;flex-wrap:nowrap}
+.voice-player audio{flex:1 1 220px;min-width:0;height:36px}
+.voice-player-actions{gap:7px;flex-wrap:nowrap}
+.voice-player-actions button{min-height:36px;padding:.42rem .8rem;font-size:.88rem;white-space:nowrap}
+.tool-block{padding-top:0;border-top:0}
+.tool-block+.tool-block{border-top:1px solid var(--line);padding-top:10px}
+.scanner .sample-list{gap:6px}
+.scanner .sample-btn{padding:7px 9px;grid-template-columns:22px minmax(0,1fr);column-gap:6px;border-radius:11px}
+.scanner .sample-btn .n{font-size:.72rem}
+.scanner .sample-btn .t{font-size:.92rem;line-height:1.18}
+.scanner .drop{padding:10px 12px;border-radius:13px;line-height:1.3}
+.scanner .drop b{font-size:.98rem}.scanner .drop span{font-size:.8rem}
+.scanner .link-row{margin-top:7px;gap:7px;flex-wrap:nowrap}
+.scanner .link-row input{min-width:0;min-height:38px;padding:.45rem .7rem;font-size:.92rem}
+.scanner .link-row button{min-height:38px;padding:.45rem .8rem;white-space:nowrap}
+.scanner .link-msg{margin:4px 0 0;font-size:.82rem;min-height:0}
+.scanner .link-msg:empty{display:none}
+.scanner .refs{margin-top:7px;max-height:132px;overflow:auto}
+.scanner .refs li{padding:8px 10px;margin-bottom:7px;border-radius:12px}
+.scanner .refs li.empty{padding:8px 11px;font-size:.88rem}
+.first-info{display:flex;align-items:center;gap:18px;margin-top:10px;padding:9px 14px;
+  border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+#aiStatus{margin:0;font-size:.86rem;white-space:nowrap}
+.first-info .gate{flex:1;margin:0;padding:0;border:0;display:flex;align-items:center;gap:14px;min-width:0}
+.gate-head{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
+.gate-head h3{margin:0;font-size:.72rem}
+#gateMsg{margin:0;font-size:.86rem}
+#gateRows{flex:1;display:grid;grid-template-columns:repeat(4,minmax(70px,1fr));gap:12px;min-width:0}
+.gate-row{display:grid;grid-template-columns:auto 1fr;gap:1px 7px;align-items:center}
+.gate-row .meter{grid-column:1/-1;height:5px}
+.gate-row b{font-size:.95rem;line-height:1}
+.gate-row .glabel{font-size:.68rem;line-height:1}
+@media(max-width:900px){
+  .nav nav{display:none}
+  .hero-head .lede{display:none}
+  .scanner{grid-template-columns:1fr;gap:12px;padding:13px}
+  .tool-side{grid-template-columns:1fr;gap:10px}
+  .scanner .sample-list{grid-template-columns:repeat(3,1fr)}
+  .scanner .sample-btn{grid-template-columns:1fr;padding:6px 7px;text-align:center}
+  .scanner .sample-btn .n{display:none}
+  .scanner .sample-btn .t{font-size:.8rem}
+  #refsTop{display:grid;grid-template-columns:1fr 1fr;gap:7px;align-items:start}
+  #refsTop>.tool-label{grid-column:1/-1;margin-bottom:0}
+  .scanner .drop{padding:8px 10px}
+  .scanner .link-row{margin-top:0}
+  .scanner .refs{grid-column:1/-1;margin-top:0}
+  .first-info{align-items:flex-start;flex-direction:column;gap:7px}
+  .first-info .gate{width:100%;flex-direction:column;align-items:stretch;gap:7px}
+}
+@media(max-width:640px){
+  .nav-in{min-height:48px}
+  .ticker-track{padding:4px 12px;font-size:.66rem}
+  .hero{padding:10px 0 14px}
+  .hero-head{margin-bottom:8px}
+  .hero-eyebrow{display:none}
+  .hero-head h1{font-size:1.85rem}
+  .scanner{padding:11px;border-radius:16px;gap:10px}
+  .tool-main{gap:7px}
+  .client-name-row input{min-height:34px}
+  .scanner textarea#brief{min-height:74px;height:74px;font-size:1rem;padding:9px 11px}
+  .scan-row button{min-height:38px}
+  #debriefHint{font-size:.82rem}
+  .attach-row button{min-height:34px}
+  .intake-box{padding:9px}
+  .intake-row{grid-template-columns:1fr 1fr 1.25fr;gap:6px}
+  .voice-lang-label{display:none}
+  .intake-row button,.intake-row select{min-height:36px;padding:.38rem .45rem;font-size:.82rem}
+  .intake-help,#intakeStatus{font-size:.8rem;margin-top:6px}
+  .voice-chip-name{max-width:100%;flex:1 1 100%}
+  .voice-chip button{flex:1 1 auto}
+  .voice-player{flex-wrap:wrap}
+  .voice-player audio{flex:1 1 100%;height:34px}
+  .voice-player-actions{flex:1 1 100%}
+  .voice-player-actions button{flex:1}
+  .scanner .sample-btn .t{font-size:.76rem}
+  #refsTop{grid-template-columns:1fr}
+  .scanner .drop span{display:none}
+  #gateRows{grid-template-columns:repeat(4,minmax(58px,1fr));gap:8px}
+}
+@media(max-height:760px) and (min-width:901px){
+  .hero-head h1{font-size:2.35rem}
+  .scanner textarea#brief{min-height:76px;height:76px}
+  .scanner .sample-btn{padding:6px 8px}
+  .first-info{margin-top:8px;padding:7px 12px}
+}
+.client-said{margin:0}.gate-head{margin:0}.gate-row b{margin:0}
+.logo{display:inline-flex;align-items:center;gap:8px}
+.scanner .sample-btn:hover{transform:none}
+
+/* Preview-only mobile fit (port to bundle style.css before push):
+   measured 390x844 scanner bottom was 1060 plain / 1301 with voice
+   chip+player vs 844 viewport. Compact inputs, samples|refs side by
+   side, help text dropped on phones; info stays below the inputs. */
+@media(max-width:900px){
+  .tool-side{grid-template-columns:1fr 1fr;gap:10px}
+  .tool-block+.tool-block{border-top:0;padding-top:0}
+  .scanner .sample-list{grid-template-columns:1fr 1fr}
+  #refsTop{display:block}
+  .scanner .link-row{flex-wrap:wrap}
+  .scanner .link-row input{flex:1 1 100%}
+  .scanner .link-row button{flex:1}
+}
+@media(max-width:640px){
+  .ticker{display:none}
+  .nav-in{min-height:44px;padding-block:4px}
+  .hero{padding:8px 0 12px}
+  .hero-head{margin-bottom:6px}
+  .hero-head h1{font-size:1.55rem}
+  .scanner{padding:10px;gap:8px}
+  .tool-main{gap:6px}
+  .client-said{font-size:.68rem}
+  .client-name-row input{min-height:32px;padding:.32rem .6rem;font-size:.9rem}
+  .scanner textarea#brief{min-height:56px;height:56px;font-size:.95rem;padding:8px 10px}
+  .scan-row{gap:6px}
+  .scan-row button{min-height:36px;padding:.35rem .8rem;font-size:.92rem}
+  #charCount{font-size:.72rem}
+  #debriefHint{font-size:.78rem;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .attach-row{gap:6px}
+  .attach-row button{min-height:32px;padding:.3rem .6rem;font-size:.82rem}
+  .attach-row .sub{font-size:.75rem}
+  .intake-box{padding:8px}
+  .tool-label{margin-bottom:5px;font-size:.68rem}
+  .intake-sub{display:none}
+  .intake-row{gap:5px;margin-bottom:5px}
+  .intake-row button,.intake-row select{min-height:33px;padding:.3rem .35rem;font-size:.78rem;line-height:1.15}
+  .intake-help{display:none}
+  #intakeStatus{margin-top:5px;font-size:.78rem;line-height:1.25}
+  .voice-chip{margin-top:6px;padding:6px 8px;gap:5px}
+  .voice-chip-name{flex:1 1 55%;max-width:none;font-size:.8rem}
+  .voice-chip-state{flex:1 1 35%;font-size:.78rem}
+  .voice-chip button{min-height:30px;padding:.28rem .55rem;font-size:.8rem;flex:1 1 auto}
+  .voice-player{margin-top:6px;padding:6px 8px;flex-wrap:nowrap;gap:6px}
+  .voice-player audio{flex:1 1 auto;min-width:0;height:32px}
+  .voice-player-actions{flex:0 0 auto;gap:5px}
+  .voice-player-actions button{min-height:32px;padding:.3rem .5rem;font-size:.78rem}
+  .tool-side{gap:8px}
+  .scanner .sample-list{gap:5px}
+  .scanner .sample-btn{padding:5px 6px;border-radius:9px}
+  .scanner .sample-btn .t{font-size:.7rem;line-height:1.12}
+  .scanner .drop{padding:7px 8px}
+  .scanner .drop b{font-size:.82rem;line-height:1.2}
+  .scanner .link-row{margin-top:5px;gap:5px}
+  .scanner .link-row input{min-height:32px;padding:.3rem .55rem;font-size:.82rem}
+  .scanner .link-row button{min-height:30px;padding:.28rem .5rem;font-size:.8rem}
+  .scanner .refs{margin-top:5px;max-height:76px}
+  .scanner .refs li.empty{padding:6px 8px;font-size:.78rem}
+  .first-info{margin-top:8px;padding:8px 10px}
+}
+
+@media(max-width:640px){
+  .client-said{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .hero .scan-row button{min-height:38px;padding:.35rem .85rem;font-size:.94rem;line-height:1.15}
+  .hero .scan-row button.primary{padding:.35rem 1rem;font-size:.96rem}
+  #debriefHint{display:none}
+  .attach-box{padding:0}
+  .intake-box{padding:7px 8px}
+  .voice-chip{display:grid;grid-template-columns:1fr auto auto;align-items:center}
+  .voice-chip-name{grid-column:1/-1}
+  .voice-chip-state{grid-column:1}
+  .voice-player{padding:5px 7px}
+  .voice-player audio{height:30px}
+  .voice-player-actions button{white-space:nowrap;font-size:.74rem;padding:.25rem .45rem;min-height:30px}
+  .tool-side{grid-template-columns:1.12fr .88fr}
+  .scanner .sample-btn{padding:4px 5px}
+  .scanner .sample-btn .t{font-size:.68rem;line-height:1.08}
+}
+
+@media(max-width:640px){
+  .scanner .link-row{flex-wrap:nowrap}
+  .scanner .link-row input{flex:1 1 auto;min-width:0}
+  .scanner .link-row button{flex:0 0 auto;white-space:nowrap;font-size:.74rem;padding:.28rem .5rem}
+  .scanner .drop b{font-size:.78rem}
+}
+
+@media(max-width:640px){
+  .hero-head h1{font-size:1.4rem}
+  .scanner{padding:8px}
+  .tool-main{gap:5px}
+  .scanner textarea#brief{min-height:50px;height:50px}
+  .intake-row button,.intake-row select{font-size:.74rem}
+  .scanner .sample-btn{height:auto}
+  .scanner .sample-btn .t{font-size:.66rem}
+}
+
+@media(max-width:640px){
+  #gateRows{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .gate-row{min-width:0}
+  .gate-row .glabel{font-size:.6rem;white-space:nowrap}
+}
+/* v74: keep the last signal label inside a 390px phone. */
+@media(max-width:640px){.gate-row .glabel{font-size:.56rem;letter-spacing:.02em}}

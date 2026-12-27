@@ -1,30 +1,43 @@
 <!doctype html>
-<html lang="en" data-theme="system">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="briefready-build" content="20261225-bestavailable-v71">
-<!-- Export cache-busting: reference style.css?v=20261225-bestavailable-v71 and script.js?v=20261225-bestavailable-v71 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
+<meta name="color-scheme" content="only light">
+<meta name="briefready-build" content="20261226-compact-v74">
+<!-- Export cache-busting: reference style.css?v=20261226-compact-v74 and script.js?v=20261226-compact-v74 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
 <link rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
 <meta name="theme-color" content="#6e24e9">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
 <script>
 (function(){
+  /* Client approval link (#approve=…): isolated client view from the
+     first paint — no splash/cover, no workspace. The flag is read by
+     the intro failsafe + script.js so neither resurrects the cover. */
   try{
-    var t = localStorage.getItem("briefready-theme");
-    if (t === "light" || t === "dark" || t === "system"){
-      document.documentElement.setAttribute("data-theme", t);
-      /* Declare the scheme actually showing. "only light" is the documented
-         opt-out from browser Auto Dark Theme: without it, a dark-mode
-         browser force-darkens the page background under light-theme text
-         (near-black body, dark navy text). System declares both. */
-      var scheme = t === "light" ? "only light" : t === "dark" ? "only dark" : "light dark";
-      document.documentElement.style.colorScheme = scheme;
-      var meta = document.querySelector('meta[name="color-scheme"]');
-      if (meta) meta.setAttribute("content", scheme);
+    if (/^#approve=/.test(window.location.hash || "")){
+      window.__BRIEFREADY_CLIENT_APPROVAL__ = true;
+      document.documentElement.classList.add("client-approval-mode");
     }
   }catch(e){}
+  try{
+    /* Light/white is the DEFAULT for a new visitor (no saved pref).
+       An explicit saved dark/light (or system) choice is respected. */
+    var t = localStorage.getItem("briefready-theme");
+    if (t !== "light" && t !== "dark" && t !== "system") t = "light";
+    document.documentElement.setAttribute("data-theme", t);
+    /* Declare the scheme actually showing. "only light" is the documented
+       opt-out from browser Auto Dark Theme: without it, a dark-mode
+       browser force-darkens the page background under light-theme text
+       (near-black body, dark navy text). System declares both. */
+    var scheme = t === "light" ? "only light" : t === "dark" ? "only dark" : "light dark";
+    document.documentElement.style.colorScheme = scheme;
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute("content", scheme);
+  }catch(e){
+    document.documentElement.setAttribute("data-theme", "light");
+    document.documentElement.style.colorScheme = "only light";
+  }
 })();
 </script>
 <title>BriefReady — Vague in. Clear out.</title>
@@ -47,7 +60,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="style.css?v=20261225-bestavailable-v71">
+<link rel="stylesheet" href="style.css?v=20261226-compact-v74">
 <noscript></noscript>
 </head>
 <body class="intro-open">
@@ -88,6 +101,25 @@
     <span>clarity /100 · build gate 70</span>
   </div>
 </section>
+<script>
+/* #approve= client view: hide the cover before first paint of the
+   workspace (inline !important on the intro beats its inline styles).
+   Normal loads are untouched — cover first, every time. */
+(function(){
+  try{
+    if (!window.__BRIEFREADY_CLIENT_APPROVAL__) return;
+    var intro = document.getElementById("intro");
+    if (intro){
+      intro.style.setProperty("display", "none", "important");
+      intro.style.setProperty("visibility", "hidden", "important");
+      intro.style.setProperty("pointer-events", "none", "important");
+      intro.setAttribute("aria-hidden", "true");
+    }
+    document.body.classList.remove("intro-open");
+    document.body.classList.add("app-entered", "client-approval-mode");
+  }catch(e){}
+})();
+</script>
 <!-- Cover-first (v60): the intro above is the first thing on every load.
      The old returning-user skip (v57) hid it and opened straight on the
      nav + rolling note strip; removed at the owner's request. Nothing
@@ -104,11 +136,15 @@
       <a href="#scan">Debrief</a><a href="#verdict">Verdict</a><a href="#ask">Ask</a><a href="#prompt">Prompt</a><a href="#saved">Saved</a><a href="#next">Final round</a>
     </nav>
     <div class="theme">
-      <select id="themeSel" aria-label="Theme preference">
-        <option value="system" selected>System</option>
-        <option value="light">Light</option>
+      <select id="themeSel" autocomplete="off" aria-label="Theme preference">
+        <option value="light" selected>Light</option>
         <option value="dark">Dark</option>
+        <option value="system">System</option>
       </select>
+      <div class="theme-hint" id="themeHint" role="status" hidden>
+        <svg class="theme-hint-arrow" viewBox="0 0 44 40" aria-hidden="true" focusable="false"><path d="M8 36 C 8 18, 20 8, 36 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M28 2 L37 5 L33 14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>try dark theme</span>
+      </div>
     </div>
   </div>
 </header>
@@ -137,7 +173,7 @@
         </div>
         <div class="client-name-row">
           <input type="text" id="clientName" autocomplete="off" maxlength="80"
-            placeholder="Client / project name (optional) — saved with the brief"
+            placeholder="Client / project (optional)"
             aria-label="Client or project name (optional)">
         </div>
         <div class="bubble">
@@ -149,66 +185,81 @@
           <span class="spacer"></span>
           <span id="charCount">0 characters</span>
         </div>
-        <p id="debriefHint" aria-live="polite">Paste a message to enable Debrief.</p>
+        <p id="debriefHint" aria-live="polite">Paste, speak, or add voice.</p>
         <div class="attach-box" id="attachDrop">
           <div class="attach-row">
             <button type="button" id="attachBtn">Attach logo / product images</button>
             <input type="file" id="productInput" accept="image/*" multiple hidden>
             <span class="attach-count" id="attachCount">0 of 3</span>
-            <span class="sub" id="attachNote">drop here · tap Logo/Product to set role</span>
+            <span class="sub" id="attachNote">drop · set Logo/Product</span>
             <button type="button" id="attachRemove" hidden>Remove all</button>
           </div>
           <ul class="attach-thumbs" id="attachThumbs" aria-label="Attached logo and product images"></ul>
         </div>
         <div class="intake-box" aria-labelledby="h-intake">
-          <p class="tool-label intake-label" id="h-intake"><b>WhatsApp &amp; voice intake</b><span class="ref-count intake-sub">Chat, voice note or speak — lands in the box above, you check it first</span></p>
+          <p class="tool-label intake-label" id="h-intake"><b>WhatsApp &amp; voice</b><span class="ref-count intake-sub">chat · speak · voice note</span></p>
           <div class="intake-row">
-            <button type="button" id="micBtn" class="intake-primary" aria-describedby="intakeHelp">🎙 1 · Speak the brief</button>
-            <button type="button" id="recordBtn" aria-describedby="intakeHelp">● 2 · Record voice note</button>
-            <label class="voice-lang-label" for="voiceLang">Voice language</label><select id="voiceLang" aria-label="Voice language for speaking and recording">
+            <button type="button" id="micBtn" class="intake-primary" aria-describedby="intakeHelp">🎙 1 · Speak</button>
+            <button type="button" id="recordBtn" aria-describedby="intakeHelp">● 2 · Record</button>
+            <label class="voice-lang-label" for="voiceLang">Language</label><select id="voiceLang" autocomplete="off" aria-label="Voice language for speaking and recording">
               <option value="en-IN" selected>Hinglish / English (India)</option>
               <option value="hi-IN">Hindi</option>
               <option value="en-US">English (US)</option>
             </select>
           </div>
           <div class="intake-row">
-            <button type="button" id="waFileBtn">3 · Import WhatsApp chat (.txt)</button>
+            <button type="button" id="waFileBtn">3 · WhatsApp .txt</button>
             <input type="file" id="waFileInput" accept=".txt,text/plain" hidden>
-            <button type="button" id="voiceFileBtn">4 · Transcribe voice note file</button>
+            <button type="button" id="voiceFileBtn">4 · Voice file</button>
             <input type="file" id="voiceFileInput" accept="audio/*,.ogg,.opus,.m4a,.mp3,.wav,.webm" hidden>
-            <button type="button" id="cleanWaBtn" disabled aria-describedby="intakeHelp">5 · Clean pasted WhatsApp text</button>
+            <button type="button" id="cleanWaBtn" disabled aria-describedby="intakeHelp">5 · Clean WhatsApp</button>
           </div>
-          <p class="intake-help" id="intakeHelp"><b>Speak</b> = talk now, words appear live. <b>Record</b> = save a voice note, then transcribe it. Voice-note files download a ~40 MB model once (cached after), with progress shown. Nothing starts the debrief automatically.</p>
-          <p id="intakeStatus" aria-live="polite">Paste a WhatsApp thread in the box above, import its .txt, upload a voice note, record, or speak.</p>
-          <div class="intake-audio-slot"><audio id="intakeAudio" controls hidden aria-label="Recorded voice note playback"></audio></div>
-        </div>
-        <p id="aiStatus" aria-live="polite">Fresh AI reading + preview every Debrief.</p>
-        <div class="gate" aria-live="polite">
-          <div class="gate-head"><h3>Signal check</h3><p id="gateMsg">Waiting for a message.</p></div>
-          <div id="gateRows"></div>
+          <p class="intake-help" id="intakeHelp"><b>Speak</b> shows words live. <b>Record/upload</b> stays hidden and works alone (~40 MB first download).</p>
+          <p id="intakeStatus" aria-live="polite">Choose an input above.</p>
+          <div class="voice-chip" id="voiceChip" hidden>
+            <span class="voice-chip-name" id="voiceChipName">🎧 Voice note</span>
+            <span class="voice-chip-state" id="voiceChipState" aria-live="polite"></span>
+            <button type="button" id="transcribeVoiceBtn">Transcribe voice</button>
+            <button type="button" id="showTranscriptBtn" hidden>Show transcript</button>
+            <button type="button" id="removeVoiceBtn" aria-label="Remove uploaded or recorded voice note">✕ Remove voice</button>
+          </div>
+          <div class="intake-audio-slot voice-player" id="voicePlayer" hidden>
+            <audio id="intakeAudio" controls hidden aria-label="Uploaded or recorded voice note playback"></audio>
+            <div class="voice-player-actions" aria-label="Voice note controls">
+              <button type="button" id="changeVoiceBtn" aria-label="Change uploaded or recorded voice note">⇄ Change voice</button>
+              <button type="button" id="removeVoicePlayerBtn" aria-label="Remove uploaded or recorded voice note">✕ Remove voice</button>
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="tool-side">
         <div class="tool-block" id="samplesTop">
-          <p class="tool-label intake-label"><b>Samples</b><span class="ref-count intake-sub">Click loads the prompt only — check/edit, then Debrief</span></p>
+          <p class="tool-label intake-label"><b>Samples</b><span class="ref-count intake-sub">loads prompt only</span></p>
           <ul class="sample-list" id="demoList"></ul>
         </div>
         <div class="tool-block" id="refsTop">
           <p class="tool-label intake-label"><b>Reference sites</b><span class="ref-count intake-sub" id="refCount">screenshots 0 of 4 · links 0 of 4</span></p>
           <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="Drop up to 4 reference screenshots or links here, or press Enter to choose files">
-            <span class="plus" aria-hidden="true">＋</span><b>Drop reference screenshots (up to 4)</b>
-            <span>tap to choose · paste Ctrl/⌘+V · inspiration only</span>
+            <span class="plus" aria-hidden="true">＋</span><b>Reference screenshots (≤4)</b>
+            <span>choose/paste · inspiration only</span>
             <input type="file" id="fileInput" accept="image/*" multiple hidden>
           </div>
           <div class="link-row">
-            <input type="url" id="linkInput" placeholder="Paste a reference site URL (up to 4 links)…" aria-label="Reference URL">
+            <input type="url" id="linkInput" autocomplete="off" placeholder="Reference URL (≤4)" aria-label="Reference URL">
             <button id="addLinkBtn" type="button" disabled>Add link</button>
           </div>
           <p class="link-msg" id="linkMsg" aria-live="polite"></p>
           <ul class="refs" id="refList"></ul>
         </div>
       </div>
+    </div>
+    <div class="first-info">
+      <p id="aiStatus" aria-live="polite">Fresh AI + preview every Debrief.</p>
+      <div class="gate" aria-live="polite">
+        <div class="gate-head"><h3>Signal check</h3><p id="gateMsg">Waiting…</p></div>
+        <div id="gateRows"></div>
+    </div>
     </div>
   </section>
 
@@ -241,10 +292,10 @@
       </div>
       <div class="detect">
         <label>Site type
-          <select id="archSel" disabled><option value="">Auto-detect</option></select>
+          <select id="archSel" autocomplete="off" disabled><option value="">Auto-detect</option></select>
         </label>
         <label>Style
-          <select id="varSel" disabled><option value="">Auto-select</option></select>
+          <select id="varSel" autocomplete="off" disabled><option value="">Auto-select</option></select>
         </label>
         <span id="detectNote" aria-live="polite">Debrief a brief first — then you can adjust the site type and style here.</span>
       </div>
@@ -300,11 +351,11 @@
             <button type="button" id="copyApprovalBtn" aria-disabled="true">Copy link</button>
             <a id="waApprovalLink" href="#" target="_blank" rel="noopener" hidden>Send on WhatsApp ↗</a>
           </div>
-          <input type="text" id="approvalLinkOut" readonly placeholder="Your approval link will appear here" aria-label="Client approval link">
+          <input type="text" id="approvalLinkOut" readonly autocomplete="off" placeholder="Your approval link will appear here" aria-label="Client approval link">
           <p id="approvalNote2" aria-live="polite">Debrief first — then create the link. It carries the brief, verdict and open questions inside it, so long briefs make long links; if a chat app cuts it, send by email. No account, nothing stored on a server.</p>
           <label class="import-label" for="importApprovalText">Client sent the return link back?</label>
           <div class="row">
-            <input type="text" id="importApprovalText" placeholder="Paste the client's approved return link…" aria-label="Paste client approved return link">
+            <input type="text" id="importApprovalText" autocomplete="off" placeholder="Paste the client's approved return link…" aria-label="Paste client approved return link">
             <button type="button" id="importApprovalBtn">Import client sign-off</button>
           </div>
           <div id="approvalRecord" aria-live="polite"></div>
@@ -314,7 +365,7 @@
       <p class="sub">Paste the mid-build change request. It is diffed against the client-approved brief: genuinely new work is flagged, unchanged scope is shown as unchanged, and clarity re-opens before extra work starts.</p>
       <p id="scopeBaselineNote" aria-live="polite">No approved baseline yet — import a client sign-off above and it is saved here automatically.</p>
       <div class="row"><button type="button" id="scopeUseCurrentBtn" disabled aria-describedby="scopeBaselineNote">Use current approved brief as baseline</button></div>
-      <textarea id="scopeInput" placeholder="Example only — paste the client’s new request here, e.g. “Online ordering bhi add kar do…”" aria-label="New change request to check against approved brief"></textarea>
+      <textarea id="scopeInput" autocomplete="off" placeholder="Example only — paste the client’s new request here, e.g. “Online ordering bhi add kar do…”" aria-label="New change request to check against approved brief"></textarea>
       <div class="row">
         <button type="button" class="primary" id="scopeCheckBtn" disabled aria-describedby="scopeBaselineNote">Check against approved brief</button>
         <span class="sub">We compare with AI first. If that fails, a simpler on-device check runs and is clearly labelled.</span>
@@ -341,21 +392,21 @@
         <h2 id="h-corrected" data-num="03">The clean prompt</h2>
       </div>
       <div class="receipt">
-        <textarea id="corrected" readonly aria-readonly="true" placeholder="Debrief a brief and the corrected prompt prints here — confirmed facts only, open questions listed separately." aria-label="Corrected prompt"></textarea>
+        <textarea id="corrected" readonly autocomplete="off" aria-readonly="true" placeholder="Debrief a brief and the corrected prompt prints here — confirmed facts only, open questions listed separately." aria-label="Corrected prompt"></textarea>
         <div class="row">
           <button class="primary" id="copyPlain" type="button">Copy text</button>
           <button id="copyMd" type="button">Copy as Markdown</button>
-          <button id="handoffBtn" type="button" disabled title="Debrief a brief first — the handoff pack is built from the debrief">Download handoff pack ↓</button>
+          <button id="handoffBtn" type="button" disabled title="Locked until clarity reaches 70/100 or the client approves">Download handoff pack ↓</button>
           <span id="copyNote" aria-live="polite"></span>
         </div>
-        <p id="handoffNote" aria-live="polite">Handoff pack unlocks after a debrief — it bundles the design blueprint, design tokens, brief, corrected prompt, AI preview, structured JSON and a README into one ZIP.</p>
+        <p id="handoffNote" aria-live="polite">🔒 Handoff pack is locked until clarity reaches 70/100 or the client approves — then it bundles the design blueprint, design tokens, brief, corrected prompt, AI preview, structured JSON and a README into one ZIP.</p>
         <div class="blueprint" aria-labelledby="h-blueprint">
           <h3 id="h-blueprint">Design blueprint <span class="bp-file">DESIGN-BLUEPRINT.md</span></h3>
           <p>The one file to design from — and the only file a vibe-coding tool needs: upload just DESIGN-BLUEPRINT.md and it builds the site from the master prompt inside. Summary, architecture, section order, palette, type, components, placeholders and asset checklist, built only from what the client confirmed. First inside the handoff pack, or grab it on its own.</p>
           <div class="row">
             <button id="blueprintPreviewBtn" type="button" disabled aria-expanded="false" aria-controls="blueprintPreview">Preview blueprint</button>
             <button id="blueprintDownloadBtn" type="button" disabled>Download DESIGN-BLUEPRINT.md ↓</button>
-            <span id="blueprintNote" aria-live="polite">Unlocks after a debrief.</span>
+            <span id="blueprintNote" aria-live="polite">🔒 Locked until clarity 70/100 or client approval.</span>
           </div>
           <pre id="blueprintPreview" hidden tabindex="0" aria-label="Design blueprint preview"></pre>
         </div>
@@ -377,11 +428,11 @@
     <div class="block-head">
       <div>
         <h2 id="h-saved" data-num="04">Saved briefs</h2>
-        <p class="hint-line">Every finished preview is saved here with its brief — prompt, clarity, date and the design itself. See preview reopens the saved design; Load prompt puts the brief back in the box.</p>
+        <p class="hint-line">Every finished preview is saved here with its brief — prompt, clarity, date and the design itself. Reopen verdict restores the verdict, answers and approval without a new AI call; See preview reopens the saved design; Load prompt puts the brief back in the box for a fresh debrief. Reloading clears the workspace — only this Saved briefs section keeps your briefs.</p>
       </div>
     </div>
     <div class="row saved-tools">
-      <input type="search" id="savedSearch" placeholder="Search saved briefs — client, project or words…" aria-label="Search saved briefs">
+      <input type="search" id="savedSearch" autocomplete="off" placeholder="Search saved briefs — client, project or words…" aria-label="Search saved briefs">
       <button type="button" id="savedExportBtn">Export saved ↓</button>
       <button type="button" id="savedImportBtn">Import saved ↑</button>
       <input type="file" id="savedImportInput" accept="application/json,.json" hidden>
@@ -496,7 +547,7 @@
   </div>
   <div class="pp-edit" id="previewEditBox" hidden>
     <label for="previewEditInput">Edit one thing — same design, only this changes</label>
-    <textarea id="previewEditInput" rows="2" maxlength="500" placeholder="e.g. Make the hero heading gold · logo bada karo · change button text to Order Now"></textarea>
+    <textarea id="previewEditInput" autocomplete="off" rows="2" maxlength="500" placeholder="e.g. Make the hero heading gold · logo bada karo · change button text to Order Now"></textarea>
     <div class="pp-edit-actions">
       <button type="button" class="pp-edit-apply" id="previewEditApply">Apply edit</button>
       <button type="button" id="previewEditUndo" hidden>Undo edit</button>
@@ -523,7 +574,7 @@
 </div>
 
 <!-- Intro failsafe: KEEP INLINE in the exported index.html, before
-     script.js?v=20261225-bestavailable-v71. It is independent of the
+     script.js?v=20261226-compact-v74. It is independent of the
      main script. HARD RULE: when intro + Start button markup exists, this
      watchdog NEVER hides, removes or aria-hides the intro — it only repairs
      its critical inline styles and, as a last resort, unlocks the app's
@@ -532,7 +583,7 @@
 <script data-briefready-failsafe="keep-inline">
 (function(){
   "use strict";
-  var BUILD = "20261225-bestavailable-v71";
+  var BUILD = "20261226-compact-v74";
   window.__BRIEFREADY_BUILD__ = BUILD;
   function byId(id){ return document.getElementById(id); }
   function warn(msg, err){ /* production: silent - recovery UI carries the message */ }
@@ -543,7 +594,14 @@
   /* Repair, never remove: re-assert the intro's critical inline styles so
      a stale/slow/missing style.css (or a false-positive visibility check)
      can never make the front page disappear. */
+  function clientApprovalMode(){
+    return !!window.__BRIEFREADY_CLIENT_APPROVAL__ ||
+      /^#approve=/.test(window.location.hash || "") ||
+      (document.body && document.body.classList.contains("client-approval-mode"));
+  }
+  window.__BRIEFREADY_CLIENT_MODE__ = clientApprovalMode;
   function showIntro(){
+    if (clientApprovalMode()) return false; /* client view: never resurrect the cover */
     var intro = byId("intro"), btn = byId("startBtn");
     if (!intro || !btn) return false;
     intro.removeAttribute("hidden");
@@ -689,6 +747,7 @@
 
   function check(stage){
     try {
+      if (clientApprovalMode()) return;
       if (!document.body.classList.contains("intro-open")) return;
       if (!byId("intro") || !byId("startBtn")){
         warn("Intro markup is missing (" + stage + "); unlocking the app.");
@@ -731,6 +790,21 @@
   /* Wire the fallback Start handler and re-assert critical styles right
      away, before the main script runs — the button works even if
      script.js is stale, slow or missing entirely. */
+  if (clientApprovalMode()){
+    /* Isolated client approval: no cover, app unlocked for the
+       client section only (CSS hides the workspace). */
+    setAppInert(false);
+    document.body.classList.remove("intro-open");
+    document.body.classList.add("app-entered", "client-approval-mode");
+    var caIntro = byId("intro");
+    if (caIntro){
+      setCritical(caIntro, "display", "none");
+      setCritical(caIntro, "visibility", "hidden");
+      setCritical(caIntro, "pointer-events", "none");
+      caIntro.setAttribute("aria-hidden", "true");
+    }
+    return;
+  }
   wireFallbackStart();
   if (!byId("intro") || !byId("startBtn")){
     warn("Intro markup is missing; unlocking the app instead of locking it.");
@@ -772,7 +846,7 @@
   });
 })();
 </script>
-<script defer src="script.js?v=20261225-bestavailable-v71"></script>
-<script defer src="final-features.js?v=20261225-bestavailable-v71"></script>
+<script defer src="script.js?v=20261226-compact-v74"></script>
+<script defer src="final-features.js?v=20261226-compact-v74"></script>
 </body>
 </html>

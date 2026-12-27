@@ -97,7 +97,7 @@ function tokenize(text){ return (String(text || "").toLowerCase().match(/[a-z][a
 var PROPER_PROMPT_MSG = "Please use a proper prompt / client message — " +
   "paste what the client actually wants built (business, purpose, pages, " +
   "colours, budget…), not random letters. Nothing was sent to the AI.";
-var EXTRA_WORDS = new Set(("hai hain ho hu hun tha thi the ka ki ke ko mein me par pe aur ya nahi nahin mat bhi toh ye yeh wo woh kya kuch sab ek do teen chaar paanch chhe saat aath nau dus mera meri mere hamara hamari aapka aapki tumhara tumhari uska uski iska iski chahiye chaiye chahta chahti chahte karna karo kar karke banwana banana banani banao bana lagana lagao laga dena dedo de dikhana dikhao dikhe rakho rakhna batao batana batata samjho accha acha achha bahut bohot thoda zyada kam jaldi abhi kal aaj baad pehle phir saath sirf bas bilkul jaise waisa aisa kaun kahan kab kyun kitna kitne kitni rupees rupay rupaye hazaar hazar lakh crore dukaan bhaiya didi madam ji wala wali wale liye bina andar bahar upar neeche samne peeche look looks strength strengths rhythm rhythms hymn myth myths sync ui ux cv ai ok js ts db os pc tv qr id ad ads seo cta faq otp emi gst pan kyc api url www app web vlog reel reels youtube paytm phonepe gpay neft imps cod mrp gstin").split(" "));
+var EXTRA_WORDS = new Set(("hai hain ho hu hun tha thi the ka ki ke ko mein me par pe aur ya nahi nahin mat bhi toh ye yeh wo woh kya kuch sab ek do teen chaar paanch chhe saat aath nau dus mera meri mere hamara hamari aapka aapki tumhara tumhari uska uski iska iski chahiye chaiye chahta chahti chahte karna karo kar karke banwana banana banani banao bana lagana lagao laga dena dedo de dikhana dikhao dikhe rakho rakhna batao batana batata samjho accha acha achha bahut bohot thoda zyada kam jaldi abhi kal aaj baad pehle phir saath sirf bas bilkul jaise waisa aisa kaun kahan kab kyun kitna kitne kitni rupees rupay rupaye hazaar hazar lakh crore dukaan bhaiya didi madam ji wala wali wale liye bina andar bahar upar neeche samne peeche look looks strength strengths rhythm rhythms hymn myth myths sync ui ux cv ai ok js ts db os pc tv qr id ad ads seo cta faq otp emi gst pan kyc api url www app web vlog reel reels youtube paytm phonepe gpay neft imps cod mrp gstin prompt prompts script scripts charts graphs brands prints snacks drinks shirts sports plants krdo bhejdo milega hoga karna banna lagna samjho traders brothers enterprises sharma verma gupta singh kumar krishna shree madras").split(" "));
 var LOREM_WORDS = new Set(("lorem ipsum dolor amet consectetur adipiscing elit eiusmod tempor incididunt labore dolore magna aliqua enim minim veniam quis nostrud ullamco laboris aliquip commodo consequat duis aute irure reprehenderit voluptate velit esse cillum fugiat nulla pariatur excepteur sint occaecat cupidatat proident culpa officia deserunt mollit anim laborum").split(" "));
 var KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm",
                      "poiuytrewq", "lkjhgfdsa", "mnbvcxz"];
@@ -127,11 +127,18 @@ function plausibleWord(word){
     return letters.length <= 5 && /^[^aeiouy]+y[^aeiouy]{0,2}$/.test(letters);
   }
   var vowelRatio = vowels / letters.length;
-  if (vowelRatio < 0.2 || vowelRatio > 0.8) return false;
+  if (vowelRatio > 0.8) return false;
   var maxRun = 0;
   letters.split(/[aeiou]+/).forEach(function(run){
     if (run.length > maxRun) maxRun = run.length;
   });
+  /* Real words like prompt / script / charts / brands / snacks carry
+     ONE vowel in 6 letters (ratio 0.17) with sane consonant runs —
+     the old 0.2 floor flagged real client messages as gibberish.
+     Keyboard mash still fails: no vowels, keyboard walks, tripled
+     letters and repetition loops are all rejected above/below. */
+  if (vowelRatio < 0.2 &&
+      !(vowels >= 1 && letters.length <= 8 && maxRun <= 3)) return false;
   if (maxRun >= 5 || (maxRun === 4 && letters.length < 7)) return false;
   if (letters.length >= 6){
     var loop = true;
@@ -160,7 +167,13 @@ function isUsableRequest(text){
      gibberish — it just cannot pass the Latin-word meters yet. */
   var nonLatin = (trimmed.match(/[\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0B80-\u0BFF\u0C00-\u0C7F\u0D00-\u0D7F]/g) || []).length;
   var gibberish = false;
-  if (trimmed && nonLatin < 10){
+  /* A message carrying real contact/price/date details is a real
+     client message even when few Latin words ride along. */
+  var hasRealDetail = /(\+?\d[\d\s-]{7,}\d)/.test(trimmed) ||
+    /(₹|rs\.?|inr|\$)\s*[\d,]+/i.test(trimmed) ||
+    /\b\d{1,2}[\/\-.]\d{1,2}([\/\-.]\d{2,4})?\b/.test(trimmed) ||
+    /[^\s@]+@[^\s@]+\.[^\s@]+/.test(trimmed);
+  if (trimmed && nonLatin < 10 && !(hasRealDetail && meaningful >= 2)){
     if (words.length >= 3 && ratio < 0.5) gibberish = true;
     else if (meaningfulRaw >= 4 && meaningful < 4) gibberish = true;
     else if (trimmed.length >= 10 && words.length < 3) gibberish = true;
@@ -282,6 +295,7 @@ var state = {
   aiFlags:null, analysisError:"", lastImageSent:null,
   aiBrief:null, lastRunSeed:"", previewStale:false,
   suggestions:[], addedSuggestions:[], clientName:"",
+  promptClearedAfterDebrief:false,
   preview:{status:"empty", html:"", meta:null, error:"", runNo:0, redesigns:0, seed:"", versions:[], editCount:0, editing:false}
 };
 var BUILD_GATE = 70;
@@ -295,6 +309,59 @@ var ESSENTIALS = ["logo","title","purpose","pages","date","budget"];
 var uid = 0;
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+/* Raw machine keys (business_name, targetAudience, pending-clarity,
+   vague-modern…) must never reach the screen. Known keys get proper
+   labels; anything else is de-snaked/de-camelled into plain words. */
+var HUMAN_KEY_LABELS = {
+  logo:"Logo file", title:"Business / site name", purpose:"Purpose of the site",
+  pages:"Page list", date:"Deadline", budget:"Budget", audience:"Target audience",
+  content:"Content (text & photos)", reference:"Reference sites",
+  "site-type":"Site type", style:"Style direction",
+  business_name:"Business / site name", businessname:"Business / site name",
+  target_audience:"Target audience", targetaudience:"Target audience",
+  primary_goal:"Main goal", primarygoal:"Main goal",
+  contact_info:"Contact details", contactinfo:"Contact details",
+  opening_hours:"Opening hours", openinghours:"Opening hours",
+  price_range:"Price range", pricerange:"Price range",
+  social_links:"Social links", sociallinks:"Social links",
+  "pending-clarity":"waiting for clarity to reach 70/100",
+  "pending-debrief":"waiting for a debrief + rescan",
+  approved:"Approved", rejected:"Not included"
+};
+function humanizeKey(key){
+  var raw = String(key == null ? "" : key).trim();
+  if (!raw) return "";
+  var low = raw.toLowerCase();
+  if (HUMAN_KEY_LABELS[low]) return HUMAN_KEY_LABELS[low];
+  var stripped = low.replace(/^(vague|abusive|typo|contradiction|rejected|scope|item|answer)-/, "");
+  if (HUMAN_KEY_LABELS[stripped]) return HUMAN_KEY_LABELS[stripped];
+  var words = raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[_\-]+/g, " ")
+    .replace(/\s+/g, " ").trim().toLowerCase();
+  if (!words) return raw;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+/* Display text that might secretly be a raw key (AI sometimes returns
+   {key:"business_name", text:"business_name"}): humanize single-token
+   snake/camel/kebab strings, leave real sentences untouched. */
+function displayText(t){
+  var s = String(t == null ? "" : t).trim();
+  if (/^[A-Za-z][A-Za-z0-9]*([_\-][A-Za-z0-9]+)+$/.test(s) ||
+      /^[a-z]+([A-Z][a-z]+)+$/.test(s))
+    return humanizeKey(s);
+  return s;
+}
+function displayQuestion(q){
+  var s = displayText(q);
+  /* A bare label is not a question: "Business name" -> ask for it. */
+  if (s && s.indexOf(" ") !== -1 && !/[?.!]$/.test(s) &&
+      s.split(" ").length <= 4 && /^[A-Z]/.test(s) &&
+      String(q).trim().indexOf(" ") === -1)
+    return "Could you confirm: " + s.charAt(0).toLowerCase() + s.slice(1) + "?";
+  return s;
+}
 var toastTimer, errorToastTimer;
 function hideErrorToast(){
   var t = $("errorToast"); if (!t) return;
@@ -304,10 +371,16 @@ function hideErrorToast(){
 /* v63: EVERY error pops down bold + clear from top center with the
    exact reason. Auto-dismisses (8s, paused on hover/focus), close
    button, role=alert so screen readers announce it immediately. */
+var lastToastMsg = "", lastToastAt = 0, lastErrorMsg = "", lastErrorAt = 0;
 function errorToast(msg){
   var t = $("errorToast"), text = $("errorToastText");
   var message = String(msg == null ? "" : msg).trim() ||
     "Something went wrong — please try again.";
+  /* Dedupe: the same error fired twice in a row shows once. */
+  var nowE = Date.now();
+  if (message === lastErrorMsg && nowE - lastErrorAt < 4000 &&
+      t && t.classList.contains("show")) return;
+  lastErrorMsg = message; lastErrorAt = nowE;
   if (!t || !text){ toast(message); return; }
   text.textContent = message;
   t.hidden = false;
@@ -322,7 +395,13 @@ function isErrorMessage(msg){
 }
 function toast(msg){
   if (isErrorMessage(msg)){ errorToast(msg); return; }
-  var t = $("toast"); t.textContent = msg; t.classList.add("show");
+  var t = $("toast");
+  /* Dedupe: identical toast while it is still showing = no-op. */
+  var nowT = Date.now();
+  if (String(msg) === lastToastMsg && nowT - lastToastAt < 3000 &&
+      t.classList.contains("show")) return;
+  lastToastMsg = String(msg); lastToastAt = nowT;
+  t.textContent = msg; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 2600);
 }
 (function wireErrorToast(){
@@ -363,7 +442,7 @@ function toastUndo(msg, onUndo){
    exact change; a further change brings the popup back. */
 var newEntryKind = "brief", newEntrySnoozedKey = "", newEntryTimer = null;
 function newEntrySignature(kind){
-  if (kind === "brief") return "brief|" + $("brief").value.trim();
+  if (kind === "brief") return "brief|" + effectiveBriefText();
   var pending = (typeof pendingAnswerInputs === "function")
     ? pendingAnswerInputs().map(function(p){ return p.q + "=" + p.answer; }).join("|")
     : "";
@@ -409,7 +488,7 @@ function checkNewEntry(kind){
   if (!state.analyzed) return;
   if (kind === "brief"){
     var baseline = (state.originalBriefText || state.briefText || "").trim();
-    var now = $("brief").value.trim();
+    var now = effectiveBriefText();
     if (!now){ hideNewEntryPopup(); return; }
     if (now !== baseline) showNewEntryPopup("brief");
     else if (newEntryKind === "brief") hideNewEntryPopup();
@@ -685,12 +764,74 @@ if (sugAddBtnEl) sugAddBtnEl.addEventListener("click", function(){
         " to the blueprint & handoff pack ✓");
 });
 
+/* ============ Effective brief text ============
+   What Debrief/signal actually read, in priority order:
+   1. text visible in the box (typed / pasted / Speak live dictation /
+      sample / explicitly revealed transcript),
+   2. a hidden recorded/uploaded voice transcript (never auto-shown;
+      final-features.js holds it and exposes the hook below),
+   3. after a successful debrief the box is cleared, so the original
+      brief kept internally (verdict/preview/saved/approval/rescan
+      all read it from state, never from the box).
+   Box text + hidden transcript combine (typed note + voice note). */
+function hiddenTranscriptText(){
+  try{
+    var fn = window.__BRIEFREADY_HIDDEN_TRANSCRIPT__;
+    return (typeof fn === "function") ? String(fn() || "").trim() : "";
+  }catch(e){ return ""; }
+}
+function clearHiddenTranscript(reason){
+  try{
+    var fn = window.__BRIEFREADY_CLEAR_HIDDEN_TRANSCRIPT__;
+    if (typeof fn === "function") fn(reason || "clear");
+  }catch(e){}
+}
+function effectiveBriefText(){
+  var box = $("brief") ? $("brief").value.trim() : "";
+  var hidden = hiddenTranscriptText();
+  if (box && hidden && box.indexOf(hidden) === -1)
+    return box + "\n" + hidden;
+  if (box) return box;
+  if (hidden) return hidden;
+  if (state.analyzed)
+    return (state.originalBriefText || state.briefText || "").trim();
+  return "";
+}
+/* After a successful debrief the prompt leaves the box (DEVU): the
+   verdict, preview, saved brief and approval flows keep the original
+   internally. A different new text typed meanwhile is never eaten. */
+function clearPromptBoxAfterDebrief(debriefedText){
+  var box = $("brief");
+  if (!box) return;
+  var shown = box.value.trim();
+  if (!shown || shown === String(debriefedText || "").trim()){
+    box.value = "";
+    clearHiddenTranscript("debriefed");
+    state.promptClearedAfterDebrief = true;
+  } else {
+    state.promptClearedAfterDebrief = false;
+    scheduleNewEntryCheck("brief", 60);
+  }
+  renderGate();
+}
+
 /* ============ Gate UI ============ */
 function renderGate(){
-  var text = $("brief").value;
+  var boxText = $("brief").value;
+  var text = effectiveBriefText();
+  var hiddenOnly = !boxText.trim() && !!hiddenTranscriptText();
+  var clearedAfter = !boxText.trim() && !hiddenOnly &&
+    state.analyzed && state.promptClearedAfterDebrief;
   var res = isUsableRequest(text);
-  $("charCount").textContent = text.length.toLocaleString() + " / " +
-    MAX_BRIEF_CHARS.toLocaleString() + " characters · " + res.stats.words + " words";
+  $("charCount").textContent = (!boxText.trim() && text)
+    ? "0 in box · " + text.length.toLocaleString() + " characters " +
+      (hiddenOnly ? "in hidden voice transcript" : "debriefed") +
+      " · " + res.stats.words + " words"
+    : text.length.toLocaleString() + " / " +
+      MAX_BRIEF_CHARS.toLocaleString() + " characters · " + res.stats.words + " words";
+  var clearBtnEl = $("clearBtn");
+  if (clearBtnEl) clearBtnEl.textContent =
+    state.analyzed ? "New brief / Clear" : "Clear";
   var short = {length:"Length", words:"Words", meaningful:"Meaning", recognized:"Recognised"};
   $("gateRows").innerHTML = res.gates.map(function(g){
     var pct = Math.min(100, Math.round(g.value / g.target * 100));
@@ -700,7 +841,15 @@ function renderGate(){
       '<span class="glabel">' + short[g.id] + ' <span class="state">' + (g.pass ? "\u2713" : "\u00b7\u00b7\u00b7") + '</span></span></div>';
   }).join("");
   var msg = $("gateMsg");
-  if (!text.trim()){ msg.textContent = "Waiting for a message."; msg.className = ""; }
+  if (!text.trim()){ msg.textContent = "Waiting…"; msg.className = ""; }
+  else if (clearedAfter && res.usable){
+    msg.textContent = "Debriefed ✓ — verdict below.";
+    msg.className = "ok";
+  }
+  else if (hiddenOnly && res.usable){
+    msg.textContent = "Voice ready (hidden) ✓";
+    msg.className = "ok";
+  }
   else if (res.gibberish){
     msg.textContent = "Not a real message — please use a proper prompt.";
     msg.className = "bad";
@@ -719,11 +868,14 @@ function renderGate(){
     hint.textContent = inFlight ? "Debrief running…"
       : overCap ? "Too long — trim to " + MAX_BRIEF_CHARS.toLocaleString() +
           " characters (now " + text.length.toLocaleString() + "). Nothing is cut silently."
+      : clearedAfter && res.usable
+        ? "Prompt cleared ✓ — paste new or re-run."
+      : hiddenOnly && res.usable
+        ? "Voice ready (hidden) — press Debrief."
       : res.usable && text.length > 4000
-        ? "Long brief — the full text is sent (up to " +
-          MAX_BRIEF_CHARS.toLocaleString() + " characters); the debrief may take a little longer. Ctrl+Enter to debrief."
+        ? "Long brief — may take longer. Ctrl+Enter."
       : res.usable ? "Ready. Ctrl+Enter to debrief."
-      : !text.trim() ? "Paste a message to enable Debrief."
+      : !text.trim() ? "Paste, speak, or add voice."
       : res.gibberish ? PROPER_PROMPT_MSG
       : "Add more detail — see Signal check.";
   }
@@ -757,6 +909,7 @@ function resetAnalysisToEmpty(keepError){
   if (typeof hideAnalysing === "function") hideAnalysing();
   state.items = {confirmed:[], unclear:[], missing:[]};
   state.analyzed = false; state.briefText = "";
+  state.promptClearedAfterDebrief = false;
   document.body.classList.remove("has-debrief");
   state.answers = {}; state.answerRecords = []; state.originalBriefText = "";
   state.scannedAnswersKey = "[]"; state.lastRescan = null; state.rescanCount = 0;
@@ -779,7 +932,7 @@ function resetAnalysisToEmpty(keepError){
   $("xrayText").textContent = "Debrief a brief and the client's exact words land here — flagged, never rewritten.";
   $("xrayWhy").textContent = "Tap a flagged word to see why it was flagged.";
   $("aiStatus").className = "";
-  $("aiStatus").innerHTML = "Fresh AI reading + preview every Debrief.";
+  $("aiStatus").innerHTML = "Fresh AI + preview every Debrief.";
   $("detectNote").textContent = "Debrief a brief first — then you can adjust the site type and style here.";
   $("analyzeBtn").textContent = "Debrief with AI →";
   renderCats();
@@ -817,6 +970,7 @@ function renderDemos(){
          and the optional client/project name stay untouched, ready
          for the user to keep, change or remove before debriefing. */
       if (state.analyzed) resetAnalysisToEmpty();
+      clearHiddenTranscript("sample");
       var briefBox = $("brief");
       briefBox.value = d.prompt;
       renderGate();
@@ -1163,11 +1317,21 @@ function exportUnlocked(){
 
 /* ============ Prioritised questions + answers + approval ============ */
 function openQuestions(){
-  return state.items.unclear.concat(state.items.missing)
+  var sorted = state.items.unclear.concat(state.items.missing)
     .filter(function(i){ return !i.done && !i.noAsk && i.q; })
     .sort(function(a, b){
       return (a.priority === "must" ? 0 : 1) - (b.priority === "must" ? 0 : 1);
     });
+  /* Dedupe: AI + local essentials can ask the same thing twice
+     (punctuation/case variants too). Keep the Must-ask copy. */
+  var seenQ = {}, out = [];
+  sorted.forEach(function(i){
+    var k = String(i.q).toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ")
+      .replace(/\s+/g, " ").trim();
+    if (!k || seenQ[k]) return;
+    seenQ[k] = true; out.push(i);
+  });
+  return out;
 }
 /* ============ Answers on record + Rescan verdict ============
    Every saved answer stays visible below the open questions (editable).
@@ -1307,11 +1471,11 @@ function renderAnswered(){
     state.answerRecords.map(function(r, i){
       var counts = qualityAnswerRecords(state.answerRecords).indexOf(r) !== -1;
       return '<div class="answered-row"><p><span class="answered-q">' +
-        esc(r.q) + '</span>' +
+        esc(displayQuestion(r.q)) + '</span>' +
         (counts ? "" : ' <span class="hint-line">— not counted toward clarity; replace with the client\'s real answer</span>') +
         '</p>' +
         '<div class="q-answer">' +
-          '<input type="text" data-edit-answer="' + i + '" value="' + esc(r.answer) +
+          '<input type="text" autocomplete="off" data-edit-answer="' + i + '" value="' + esc(r.answer) +
             '" aria-label="Edit answer: ' + esc(r.q) + '">' +
           '<button type="button" data-save-edited-answer="' + i + '">Update</button>' +
         '</div></div>';
@@ -1417,7 +1581,7 @@ function rescanVerdict(){
     isRescan: true,
     prevClarity: prevClarity,
     answerCount: qualityAnswerCount(),
-    expectedBrief: $("brief").value.trim()
+    expectedBrief: effectiveBriefText()
   });
 }
 function renderQuestions(){
@@ -1440,9 +1604,9 @@ function renderQuestions(){
     var must = it.priority === "must";
     return '<div class="q-row' + (must ? " must" : "") + '">' +
       '<span class="prio ' + (must ? "prio-must" : "prio-should") + '">' + (must ? "Must ask" : "Should ask") + '</span>' +
-      '<p>' + esc(it.q) + '</p>' +
+      '<p>' + esc(displayQuestion(it.q)) + '</p>' +
       '<div class="q-answer">' +
-        '<input type="text" data-answer-for="' + it.id + '" placeholder="Client\'s answer\u2026" aria-label="Answer: ' + esc(it.q) + '">' +
+        '<input type="text" autocomplete="off" data-answer-for="' + it.id + '" placeholder="Client\'s answer\u2026" aria-label="Answer: ' + esc(it.q) + '">' +
         '<button type="button" data-save-answer="' + it.id + '">Save</button>' +
       '</div></div>';
   }).join("");
@@ -1516,12 +1680,12 @@ function questionsMessage(){
   var lines = ["Hi! Thanks for the brief. Before we start building, could you confirm a few things?", ""];
   if (must.length){
     lines.push("Must know:");
-    must.forEach(function(i, n){ lines.push((n + 1) + ". " + i.q); });
+    must.forEach(function(i, n){ lines.push((n + 1) + ". " + displayQuestion(i.q)); });
     lines.push("");
   }
   if (should.length){
     lines.push("Also helpful:");
-    should.forEach(function(i, n){ lines.push((n + 1) + ". " + i.q); });
+    should.forEach(function(i, n){ lines.push((n + 1) + ". " + displayQuestion(i.q)); });
     lines.push("");
   }
   lines.push("Once these are clear, we will share a preview for your approval before building. Thank you!");
@@ -1909,6 +2073,19 @@ function renderPreviewPopup(){
     "|" + (p.meta && p.meta.referencesUsed ? "ref" + p.meta.referencesUsed
            : p.meta && p.meta.referenceUsed ? "ref" : "");
   pop.hidden = false;
+  /* Ready/error popup compacts after 10s so a stale popup never
+     covers the Debrief button; hover/focus expands it (CSS), and
+     focusing/typing a new prompt dismisses it outright. */
+  if (p.status === "loading"){
+    pop.classList.remove("is-compact");
+    clearTimeout(pop.__compactTimer);
+  } else if (!pop.__compactTimer){
+    pop.__compactTimer = setTimeout(function(){
+      pop.__compactTimer = null;
+      if (!pop.hidden && previewState().status !== "loading")
+        pop.classList.add("is-compact");
+    }, 10000);
+  }
   pop.classList.toggle("is-error", p.status === "error");
   pop.classList.toggle("is-ready", p.status === "ready");
   if (pop.dataset.popupSig !== sig){
@@ -2168,7 +2345,14 @@ function normalizeSavedBrief(e, i){
     runNo: e.runNo || null,
     redesigns: e.redesigns || 0,
     sessionId: String(e.sessionId || ""),
-    history: history
+    history: history,
+    /* Verdict snapshot (post-v72): reopening a saved brief restores
+       verdict/answers/approval with no new AI call. Old entries
+       without one still list (Load prompt + fresh debrief). */
+    snapshot: (e.snapshot && typeof e.snapshot === "object" &&
+               e.snapshot.items) ? e.snapshot : null,
+    approved: !!(e.approved ||
+      (e.snapshot && e.snapshot.approved))
   };
 }
 function loadSavedBriefs(){
@@ -2200,6 +2384,24 @@ function persistSavedBriefs(entries){
         }
       }
       if (trimmed) continue;
+      /* Next shed the bulky AI brief inside snapshots, then whole
+         snapshots (oldest first) — preview + prompt always survive. */
+      for (var si = list.length - 1; si >= 0 && !trimmed; si--){
+        if (list[si].snapshot && list[si].snapshot.aiBrief){
+          var snapCopy = Object.assign({}, list[si].snapshot);
+          delete snapCopy.aiBrief;
+          list[si] = Object.assign({}, list[si], {snapshot:snapCopy});
+          trimmed = true;
+        }
+      }
+      if (trimmed) continue;
+      for (var sj = list.length - 1; sj >= 0 && !trimmed; sj--){
+        if (list[sj].snapshot){
+          list[sj] = Object.assign({}, list[sj], {snapshot:null});
+          trimmed = true;
+        }
+      }
+      if (trimmed) continue;
       if (list.length > 1){ list = list.slice(0, list.length - 1); continue; }
       /* One entry alone is too big (usually embedded data: images in
          the design): strip those and try once more before giving up. */
@@ -2217,6 +2419,174 @@ function persistSavedBriefs(entries){
   try{ localStorage.removeItem(SAVED_BRIEFS_KEY); }catch(e){}
   return [];
 }
+function verdictSnapshot(){
+  if (!state.analyzed) return null;
+  function clone(v){
+    try{ return JSON.parse(JSON.stringify(v == null ? null : v)); }
+    catch(e){ return null; }
+  }
+  return {
+    v:1,
+    items: clone(state.items),
+    known: clone(state.known) || {},
+    typos: clone(state.typos) || [],
+    aiFlags: clone(state.aiFlags),
+    aiCriteria: clone(state.aiCriteria),
+    focusPoints: clone(state.focusPoints) || [],
+    rejected: clone(state.rejected) || [],
+    answers: clone(state.answers) || {},
+    answerRecords: clone(state.answerRecords) || [],
+    approved: !!state.approved,
+    clarity: state.clarity,
+    detectedArch: state.detectedArch || "",
+    detectedVar: state.detectedVar || "",
+    layoutComp: state.layoutComp || 0,
+    lastLayoutKey: state.lastLayoutKey || "",
+    layoutRun: state.layoutRun || 0,
+    runCount: state.runCount || 0,
+    suggestions: clone(state.suggestions) || [],
+    addedSuggestions: clone(state.addedSuggestions) || [],
+    scannedAnswersKey: state.scannedAnswersKey || "[]",
+    lastRescan: clone(state.lastRescan),
+    rescanCount: state.rescanCount || 0,
+    briefText: state.briefText || "",
+    originalBriefText: state.originalBriefText || state.briefText || "",
+    aiBrief: clone(state.aiBrief),
+    corrected: ($("corrected") || {}).value || ""
+  };
+}
+/* Keep the saved entry in step when answers/approval change after
+   the preview was saved (approval import, answer save, ticks). */
+var savedSnapshotTimer = null;
+function updateSavedBriefSnapshot(){
+  if (!state.analyzed) return false;
+  var prompt = String(state.originalBriefText || state.briefText || "").trim();
+  if (!prompt) return false;
+  var entries = loadSavedBriefs(), idx = -1;
+  entries.forEach(function(e, i){
+    if (idx < 0 && e.prompt === prompt) idx = i;
+  });
+  if (idx < 0) return false;
+  entries[idx] = Object.assign({}, entries[idx], {
+    snapshot: verdictSnapshot(),
+    approved: !!state.approved,
+    clarity: (state.clarity != null && isFinite(Number(state.clarity)))
+      ? Math.round(Number(state.clarity)) : entries[idx].clarity,
+    clientName: (state.clientName || "").trim() || entries[idx].clientName
+  });
+  var saved = persistSavedBriefs(entries);
+  renderSavedBriefs(saved || loadSavedBriefs());
+  return !!saved;
+}
+function scheduleSavedSnapshotUpdate(){
+  clearTimeout(savedSnapshotTimer);
+  savedSnapshotTimer = setTimeout(updateSavedBriefSnapshot, 700);
+}
+window.__BRIEFREADY_UPDATE_SAVED_SNAPSHOT__ = updateSavedBriefSnapshot;
+/* Reopen a saved verdict exactly as it was — no AI call, prompt box
+   stays empty (original kept internally), approval restored. */
+function reopenSavedBrief(entry, opts){
+  opts = opts || {};
+  if (!entry || !entry.snapshot) return false;
+  if (typeof analyseInFlight !== "undefined" && analyseInFlight){
+    toast("A debrief is already running — let it finish, or cancel it first.");
+    return false;
+  }
+  var snap = entry.snapshot;
+  clearHiddenTranscript("reopen-saved");
+  resetAnalysisToEmpty();
+  state.items = {
+    confirmed: (snap.items.confirmed || []).slice(),
+    unclear: (snap.items.unclear || []).slice(),
+    missing: (snap.items.missing || []).slice()
+  };
+  var maxId = uid;
+  ["confirmed","unclear","missing"].forEach(function(cat){
+    state.items[cat].forEach(function(it){
+      if (typeof it.id !== "number") it.id = ++maxId;
+      else if (it.id > maxId) maxId = it.id;
+    });
+  });
+  uid = maxId;
+  state.known = snap.known || {};
+  state.typos = snap.typos || [];
+  state.aiFlags = snap.aiFlags || null;
+  state.aiCriteria = snap.aiCriteria || null;
+  state.focusPoints = snap.focusPoints || [];
+  state.rejected = snap.rejected || [];
+  state.answerRecords = snap.answerRecords || [];
+  state.answers = snap.answers || {};
+  rebuildAnswersDict();
+  state.approved = !!snap.approved;
+  state.detectedArch = snap.detectedArch || "";
+  state.detectedVar = snap.detectedVar || "";
+  state.layoutComp = snap.layoutComp || 0;
+  state.lastLayoutKey = snap.lastLayoutKey || "";
+  state.layoutRun = snap.layoutRun || entry.runNo || 0;
+  state.runCount = Math.max(state.runCount || 0, snap.runCount || 0);
+  state.suggestions = snap.suggestions || [];
+  state.addedSuggestions = snap.addedSuggestions || [];
+  state.scannedAnswersKey = snap.scannedAnswersKey || "[]";
+  state.lastRescan = snap.lastRescan || null;
+  state.rescanCount = snap.rescanCount || 0;
+  state.originalBriefText = snap.originalBriefText || entry.prompt || "";
+  state.briefText = snap.briefText || state.originalBriefText;
+  state.aiBrief = snap.aiBrief || null;
+  state.aiUsed = true; state.deepUsed = true;
+  state.analyzed = true;
+  state.promptClearedAfterDebrief = true;
+  state.clientName = entry.clientName || "";
+  document.body.classList.add("has-debrief");
+  if ($("brief")) $("brief").value = "";
+  var cn = $("clientName"); if (cn) cn.value = state.clientName;
+  var archSel = $("archSel"), varSel = $("varSel");
+  if (archSel) archSel.value =
+    ARCHETYPES[state.detectedArch] ? state.detectedArch : "";
+  if (varSel) varSel.value =
+    VARIANTS.indexOf(state.detectedVar) !== -1 ? state.detectedVar : "";
+  var savedHtml = entry.previewHtml
+    ? sanitizePreviewHtml(entry.previewHtml) : null;
+  state.preview = savedHtml
+    ? {status:"ready", html:savedHtml, meta:null, error:"",
+       runNo:entry.runNo || state.layoutRun || 1,
+       redesigns:entry.redesigns || 0, seed:"", versions:[],
+       editCount:0, editing:false, savedToBriefs:true}
+    : {status:"empty", html:"", meta:null, error:"", runNo:0,
+       redesigns:0, seed:"", versions:[], editCount:0, editing:false};
+  /* Popup stays closed on reopen — See preview in Saved briefs (or
+     Redesign) brings the design up; it must not cover Debrief. */
+  previewPopupDismissedKey = previewPopupKey();
+  if ($("detectNote")) $("detectNote").textContent =
+    "Saved verdict reopened — no new AI call. Clarity, answers" +
+    (state.approved ? " and client approval" : "") +
+    " restored from Saved briefs on this device.";
+  renderXray();
+  renderCats();
+  renderSuggestions();
+  refreshCorrected();
+  renderGate();
+  renderPreview(true);
+  if (!opts.quiet){
+    var verdict = $("verdict");
+    if (verdict && verdict.scrollIntoView)
+      verdict.scrollIntoView({behavior:"smooth", block:"start"});
+    toast("Saved verdict reopened ✓ — clarity " +
+      (state.clarity == null ? "not scored" : state.clarity + "/100") +
+      (state.approved ? ", client approved ✓" : "") +
+      ". No AI call; prompt box stays clear.");
+  }
+  return true;
+}
+/* Return-link import matching: find the saved run for this brief and
+   reopen it so the approval lands on the right verdict. */
+window.__BRIEFREADY_REOPEN_SAVED_BY_PROMPT__ = function(prompt){
+  var target = String(prompt || "").trim();
+  if (!target) return false;
+  var entry = loadSavedBriefs().filter(function(e){
+    return e.prompt === target && e.snapshot;
+  })[0];
+  return entry ? reopenSavedBrief(entry, {quiet:true}) : false;
+};
 function saveCurrentBriefPreview(){
   var p = previewState();
   if (p.status !== "ready" || !p.html) return false;
@@ -2259,7 +2629,9 @@ function saveCurrentBriefPreview(){
     runNo: p.runNo || null,
     redesigns: p.redesigns || 0,
     sessionId: savedBriefsSessionId,
-    history: history
+    history: history,
+    snapshot: verdictSnapshot(),
+    approved: !!state.approved
   };
   if (existing >= 0) entries.splice(existing, 1);
   entries.unshift(entry);
@@ -2327,6 +2699,7 @@ function renderSavedBriefs(entriesOpt){
         ? '<span class="saved-client">' + esc(e.clientName) + '</span> \u00b7 ' : "") +
       esc(formatSavedBriefDate(e.date)) +
       (e.clarity != null ? " \u00b7 <b>clarity " + e.clarity + "/100</b>" : "") +
+      (e.approved ? " \u00b7 <b>client approved \u2713</b>" : "") +
       (e.runNo ? " \u00b7 run #" + esc(e.runNo) : "") +
       (e.redesigns ? " \u00b7 redesign " + esc(e.redesigns) : "");
     return '<li class="saved-row">' +
@@ -2343,6 +2716,9 @@ function renderSavedBriefs(entriesOpt){
           '\u2014 load the prompt and debrief again; the new preview ' +
           'will be saved here.</p>') +
       '<div class="saved-actions">' +
+      '<button type="button" class="saved-reopen" data-saved-reopen="' + i + '"' +
+        (e.snapshot ? "" : ' disabled title="Saved before verdict restore existed — Load prompt and debrief fresh"') +
+        '>Reopen verdict</button>' +
       '<button type="button" class="saved-see" data-saved-see="' + i + '"' +
         (hasPreview ? "" : " disabled") + '>See preview \u2197</button>' +
       '<button type="button" data-saved-load="' + i + '">Load prompt</button>' +
@@ -2379,6 +2755,17 @@ function renderSavedBriefs(entriesOpt){
           (e && e.date ? " \u2014 saved " + formatSavedBriefDate(e.date) : "") + ".");
       });
     });
+  Array.prototype.forEach.call(box.querySelectorAll("[data-saved-reopen]"),
+    function(btn){
+      btn.addEventListener("click", function(){
+        var e = entries[Number(btn.dataset.savedReopen)];
+        if (!e || !e.snapshot){
+          toast("This saved brief has no verdict snapshot — Load prompt and debrief fresh.");
+          return;
+        }
+        reopenSavedBrief(e);
+      });
+    });
   Array.prototype.forEach.call(box.querySelectorAll("[data-saved-load]"),
     function(btn){
       btn.addEventListener("click", function(){
@@ -2388,6 +2775,10 @@ function renderSavedBriefs(entriesOpt){
           toast("A debrief is already running \u2014 let it finish, or cancel it first.");
           return;
         }
+        /* Fresh debrief path: clear any stale verdict/hidden voice
+           so it cannot look like it belongs to this prompt. */
+        if (state.analyzed) resetAnalysisToEmpty();
+        clearHiddenTranscript("load-saved-prompt");
         $("brief").value = e.prompt;
         state.clientName = e.clientName || "";
         var cn = $("clientName"); if (cn) cn.value = state.clientName;
@@ -2952,7 +3343,7 @@ function renderCriteria(){
       var mark = r.status === "pass" ? "✓" : r.status === "partial" ? "◐" : "!";
       var st = r.status === "pass" ? "met" : r.status === "partial" ? "partly" : "missing";
       return '<div class="crit ' + r.status + '"><span class="mark" aria-hidden="true">' + mark + '</span>' +
-        '<div><b>' + esc(r.label) + '</b><span class="st">' + st + '</span>' +
+        '<div><b>' + esc(displayText(r.label)) + '</b><span class="st">' + st + '</span>' +
         '<span class="ev">' + esc(r.evidence) + '</span></div></div>';
     }).join("");
     renderFocus(); return;
@@ -3013,7 +3404,7 @@ function renderCats(){
           (editing
             ? '<input type="text" class="edit-input" data-edit-input="' + it.id + '" value="' + esc(it.text) + '" aria-label="Edit item">' +
               '<button type="button" class="edit-btn" data-save-edit="' + it.id + '">Save</button>'
-            : '<div class="item-main"><label for="cb-' + it.id + '"><span class="txt">' + highlight(it.text) + '</span>' +
+            : '<div class="item-main"><label for="cb-' + it.id + '"><span class="txt">' + highlight(displayText(it.text)) + '</span>' +
               (it.quote ? '<span class="quote">' + esc(it.quote) + '</span>' : '') + '</label>' +
               (it.priority ? '<span class="prio ' + (it.priority === "must" ? "prio-must" : "prio-should") + '">' +
                 (it.priority === "must" ? "Must ask" : "Should ask") + '</span>' : '') +
@@ -3084,6 +3475,10 @@ function renderCats(){
   renderGhost();
   updateScore();
   syncTickAll();
+  /* Answers/ticks/edits/approval after the preview was saved keep
+     the saved verdict snapshot in step (debounced). */
+  if (typeof scheduleSavedSnapshotUpdate === "function")
+    scheduleSavedSnapshotUpdate();
 }
 function highlight(txt){
   var out = esc(txt);
@@ -3638,7 +4033,7 @@ function designPointOuts(arch, variant){
       var bits = [];
       (r.tags || []).forEach(function(t){
         bits.push(REF_TAG_LABELS[t] ||
-          (t === "fetch-style" ? "fetch & recreate: this style" : t)); });
+          (t === "fetch-style" ? "fetch & recreate: this style" : humanizeKey(t))); });
       if (r.profile && r.styleApplied){
         var p = r.profile;
         if (p.patterns && p.patterns.length)
@@ -3745,7 +4140,7 @@ function buildCorrected(arch, variant){
     lines.push("");
     lines.push("Client answers:");
     answeredRecords.forEach(function(r){
-      lines.push("- " + r.q + " \u2192 " + r.answer);
+      lines.push("- " + displayQuestion(r.q) + " \u2192 " + r.answer);
     });
   }
   var taggedRefs = refs.filter(function(r){
@@ -3755,7 +4150,7 @@ function buildCorrected(arch, variant){
     lines.push("");
     lines.push("References (inspiration only — copy only what is tagged):");
     taggedRefs.forEach(function(r){
-      var tags = (r.tags || []).map(function(t){ return REF_TAG_LABELS[t] || t; }).join("; ");
+      var tags = (r.tags || []).map(function(t){ return REF_TAG_LABELS[t] || humanizeKey(t); }).join("; ");
       lines.push("- " + (r.name || r.title || r.host || r.url) + (tags ? " — " + tags : "") + (r.note ? " — note: " + r.note : ""));
       if (r.profile && r.styleApplied){
         var p = r.profile, bits = [];
@@ -3799,7 +4194,7 @@ function buildCorrected(arch, variant){
     lines.push("");
     lines.push("Open questions for the client (do not assume answers):");
     open.forEach(function(i, n){
-      lines.push((n+1) + ". [" + (i.priority === "must" ? "Must ask" : "Should ask") + "] " + i.q);
+      lines.push((n+1) + ". [" + (i.priority === "must" ? "Must ask" : "Should ask") + "] " + displayQuestion(i.q));
     });
   }
   lines.push("");
@@ -3849,8 +4244,9 @@ $("copyMd").addEventListener("click", function(){
    DESIGN-BLUEPRINT.md (the designer's self-contained build spec, first),
    brief.md, corrected-prompt.md, preview.html, brief.json and README.txt.
    Store-only ZIP writer (no compression, no external library). Below the
-   clarity gate the pack still downloads, but every file is marked DRAFT:
-   no clarity, no build. Nothing is uploaded or stored to make it. */
+   clarity gate (and without client approval) the pack and blueprint
+   are LOCKED — no download at all: no clarity, no build. Nothing is
+   uploaded or stored to make it. */
 function handoffStatus(){
   var score = state.clarity;
   if (!state.analyzed)
@@ -3862,8 +4258,8 @@ function handoffStatus(){
     return {ready:true, draft:false,
             label:"Clarity " + score + "/100 clears the " + BUILD_GATE +
                   " gate — ready for client approval"};
-  return {ready:true, draft:true,
-          label:"DRAFT — clarity " + (score === null ? "not scored" : score + "/100") +
+  return {ready:false, locked:true, draft:true,
+          label:"Locked — clarity " + (score === null ? "not scored" : score + "/100") +
                 " is below the " + BUILD_GATE + " gate. No clarity, no build."};
 }
 function syncHandoffBtn(){
@@ -3873,14 +4269,17 @@ function syncHandoffBtn(){
   btn.disabled = !st.ready;
   btn.title = st.ready
     ? "Download DESIGN-BLUEPRINT.md, design-tokens.css, brief.md, corrected-prompt.md, preview.html, brief.json and README.txt as one ZIP"
+    : st.locked
+    ? "Locked until clarity reaches " + BUILD_GATE + "/100 or the client approves"
     : "Debrief a brief first — the handoff pack is built from the debrief";
   if (note){
-    note.textContent = !st.ready
-      ? "Handoff pack unlocks after a debrief — it bundles the design blueprint, design tokens, brief, corrected prompt, AI preview, structured JSON and a README into one ZIP."
-      : st.draft
-      ? "⚠ DRAFT pack — clarity is below " + BUILD_GATE + "/100, so the blueprint, brief and README are marked DRAFT. No clarity, no build. " +
-        (p.status === "ready" ? "Includes the AI preview."
-                              : "Preview not generated yet — preview.html will say so.")
+    note.textContent = st.locked
+      ? "🔒 Handoff pack locked — clarity " +
+        (state.clarity === null ? "not scored" : state.clarity + "/100") +
+        " is below " + BUILD_GATE + "/100 and the client has not approved. " +
+        "Answer the questions / Rescan, or get client approval, to unlock it. No clarity, no build."
+      : !st.ready
+      ? "🔒 Handoff pack is locked until clarity reaches " + BUILD_GATE + "/100 or the client approves — then it bundles the design blueprint, design tokens, brief, corrected prompt, AI preview, structured JSON and a README into one ZIP."
       : "One ZIP for whoever builds next: design blueprint first, then brief, corrected prompt, " +
         (p.status === "ready" ? "AI preview" : "preview note (not generated yet)") +
         ", design tokens, structured JSON and README.";
@@ -3890,9 +4289,9 @@ function syncHandoffBtn(){
       bpNote = $("blueprintNote"), bpPre = $("blueprintPreview");
   if (bpPrev) bpPrev.disabled = !st.ready;
   if (bpDl) bpDl.disabled = !st.ready;
-  if (bpNote) bpNote.textContent = !st.ready
-    ? "Unlocks after a debrief."
-    : st.draft ? "⚠ DRAFT blueprint — clarity below " + BUILD_GATE + "/100."
+  if (bpNote) bpNote.textContent = st.locked
+    ? "🔒 Locked — clarity below " + BUILD_GATE + "/100 and no client approval yet."
+    : !st.ready ? "🔒 Locked until clarity " + BUILD_GATE + "/100 or client approval."
                : "Ready — start designing from this.";
   if (bpPre && !bpPre.hidden && st.ready &&
       typeof handoffBlueprintMd === "function")
@@ -4797,6 +5196,11 @@ function downloadBlueprint(){
     toast("Debrief a brief first — the blueprint is built from the debrief.");
     return;
   }
+  if (!exportUnlocked()){
+    toast("Blueprint locked — clarity must reach " + BUILD_GATE +
+          "/100 or the client must approve first. No clarity, no build.");
+    return;
+  }
   try{
     var d = handoffData();
     var blob = new Blob([handoffBlueprintMd(d)], {type:"text/markdown"});
@@ -4824,6 +5228,11 @@ if (blueprintPrevEl) blueprintPrevEl.addEventListener("click", function(){
   if (pre.hidden){
     if (!state.analyzed){
       toast("Debrief a brief first — the blueprint is built from the debrief.");
+      return;
+    }
+    if (!exportUnlocked()){
+      toast("Blueprint locked — clarity must reach " + BUILD_GATE +
+            "/100 or the client must approve first. No clarity, no build.");
       return;
     }
     pre.textContent = handoffBlueprintMd(handoffData());
@@ -5001,6 +5410,11 @@ function downloadHandoffPack(){
     toast("Debrief a brief first — the handoff pack is built from the debrief.");
     return;
   }
+  if (!exportUnlocked()){
+    toast("Handoff pack locked — clarity must reach " + BUILD_GATE +
+          "/100 or the client must approve first. No clarity, no build.");
+    return;
+  }
   try{
     if (!$("corrected").value.trim()) refreshCorrected();
     var pack = buildHandoffFiles();
@@ -5144,7 +5558,7 @@ var PATTERN_LABELS = {
 function patternLabel(id){ return PATTERN_LABELS[id] || String(id).replace(/-/g, " "); }
 function promptTextForRefs(){
   var box = $("brief");
-  return state.briefText || (box ? box.value : "") || "";
+  return state.briefText || effectiveBriefText() || (box ? box.value : "") || "";
 }
 function promptWantsRefStyle(text){
   var t = String(text || "").toLowerCase();
@@ -5977,9 +6391,11 @@ function renderPreview(resetScroll){
 }
 
 /* ============ 3 + 8. Theme system: persistent preference + token preview ============
-   Preference ("system" | "light" | "dark") is stored in localStorage under
-   THEME_KEY, restored before first paint by the inline script in <head>, and
-   kept in sync across tabs via the storage event. "system" defers to the OS
+   Light/white is the DEFAULT for a new visitor (no saved preference).
+   Preference ("light" | "dark" | "system") is stored in localStorage under
+   THEME_KEY only when the user explicitly picks one, restored before
+   first paint by the inline script in <head>, and kept in sync across
+   tabs via the storage event. "system" defers to the OS
    prefers-color-scheme setting and reacts when that setting changes. */
 var THEME_KEY = "briefready-theme";
 var THEME_VALUES = ["system", "light", "dark"];
@@ -5990,9 +6406,10 @@ function storedTheme(){
   try{
     var t = localStorage.getItem(THEME_KEY);
     if (THEME_VALUES.indexOf(t) !== -1) return t;
+    return "light"; /* no saved pref: white/light default */
   }catch(e){ /* storage unavailable: use whatever the head script applied */ }
   var applied = document.documentElement.getAttribute("data-theme");
-  return THEME_VALUES.indexOf(applied) !== -1 ? applied : "system";
+  return THEME_VALUES.indexOf(applied) !== -1 ? applied : "light";
 }
 function saveTheme(pref){
   try{
@@ -6008,7 +6425,7 @@ function effectiveTheme(pref){
   return pref === "system" ? (systemDark.matches ? "dark" : "light") : pref;
 }
 function applyTheme(pref, save){
-  if (THEME_VALUES.indexOf(pref) === -1) pref = "system";
+  if (THEME_VALUES.indexOf(pref) === -1) pref = "light";
   document.documentElement.setAttribute("data-theme", pref);
   /* "only light" opts out of browser Auto Dark Theme force-darkening —
      without it a dark-mode browser paints the white body near-black while
@@ -6046,12 +6463,45 @@ else if (systemDark.addListener) systemDark.addListener(onSystemThemeChange);
 /* A theme change in another tab/session applies here too. */
 window.addEventListener("storage", function(e){
   if (e.key !== THEME_KEY) return;
-  var next = THEME_VALUES.indexOf(e.newValue) !== -1 ? e.newValue : "system";
+  var next = THEME_VALUES.indexOf(e.newValue) !== -1 ? e.newValue : "light";
   if (next !== $("themeSel").value){
     applyTheme(next, false);
     toast("Theme: " + next + " (other tab)");
   }
 });
+
+/* One-time "try dark theme" hint: curved arrow pops down under the
+   theme select for 4 seconds, then disappears on its own. Shown
+   once per browser session (sessionStorage), only while the
+   effective theme is light, only after entering the app (the cover
+   would hide it), never in the isolated client approval view, and
+   dismissed early by any theme change. */
+var themeHintTimer = null;
+function hideThemeHint(){
+  var hint = $("themeHint");
+  clearTimeout(themeHintTimer);
+  if (!hint || hint.hidden) return;
+  hint.classList.add("leaving");
+  setTimeout(function(){
+    hint.hidden = true; hint.classList.remove("leaving");
+  }, 360);
+}
+function maybeShowThemeHint(){
+  var hint = $("themeHint");
+  if (!hint || !hint.hidden) return;
+  if (document.body.classList.contains("client-approval-mode")) return;
+  if (document.body.classList.contains("intro-open")) return;
+  if (effectiveTheme(storedTheme()) !== "light") return;
+  try{
+    if (sessionStorage.getItem("briefready-theme-hint-shown")) return;
+    sessionStorage.setItem("briefready-theme-hint-shown", "1");
+  }catch(e){ /* private mode: once per load via the hidden flag */ }
+  hint.hidden = false;
+  clearTimeout(themeHintTimer);
+  themeHintTimer = setTimeout(hideThemeHint, 4000);
+}
+window.__BRIEFREADY_THEME_HINT__ = maybeShowThemeHint;
+$("themeSel").addEventListener("change", hideThemeHint);
 
 /* ============ Logo/product attach: up to 3, append, labelled ============
    Choose several at once or drop them on the attach box; each gets a
@@ -6076,7 +6526,7 @@ function renderAttachThumbs(){
   $("attachNote").textContent = imgs.length
     ? attachmentSummary(choices) +
       (state.analyzed ? " · Redesign to use" : "")
-    : "drop here · tap Logo/Product to set role";
+    : "drop · set Logo/Product";
   $("attachThumbs").innerHTML = imgs.map(function(im, i){
     var role = choices[i] ? choices[i].role : "product";
     return '<li class="attach-thumb">' +
@@ -6587,8 +7037,9 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
        in the rescanned text, never folded into it). */
     rebuildAnswersDict();
   } else {
-    /* Autosaved answers for this exact brief survive a fresh debrief
-       (v57); a different brief starts clean. */
+    /* Answers recorded this session for this exact brief survive a
+       fresh debrief; a different brief starts clean. (v72: nothing
+       is autosaved across reloads anymore.) */
     var keepDraftAnswers = (typeof draftBriefText !== "undefined" &&
       draftBriefText === text && state.answerRecords.length);
     if (!keepDraftAnswers){ state.answerRecords = []; state.answers = {}; }
@@ -7086,7 +7537,7 @@ function analyzeWithLoading(opts){
     toast("A debrief/rescan is already running — let it finish, or cancel it first.");
     return;
   }
-  var text = opts.textOverride || $("brief").value.trim();
+  var text = opts.textOverride || effectiveBriefText();
   if (!opts.isRescan && text.length > MAX_BRIEF_CHARS){
     toast("Brief is over " + MAX_BRIEF_CHARS.toLocaleString() +
       " characters — trim it first; nothing is cut silently."); return; }
@@ -7116,7 +7567,7 @@ function analyzeWithLoading(opts){
   checkBackendHealthWithRetry(runId).then(function(){
     if (runId !== analyseRunId) return; /* cancelled while checking */
     var expectedBrief = opts.expectedBrief != null ? opts.expectedBrief : text;
-    if ($("brief").value.trim() !== expectedBrief){
+    if (effectiveBriefText() !== expectedBrief){
       status.className = "";
       status.innerHTML = "Prompt changed while AI was checking — press <b>Debrief with AI</b> to analyse the new text.";
       $("analyzeBtn").textContent = "Debrief with AI →";
@@ -7321,6 +7772,11 @@ function startAiDebrief(text, runId, opts){
     if (outcome.data){
       $("analyzeBtn").textContent = "Debrief again with AI →";
       applyAiBrief(outcome.data, text, runSeed, runNo, imageChoice, opts);
+      /* Prompt leaves the box; original stays in state for verdict,
+         preview, saved briefs, answers/rescan and approval. For a
+         rescan the box was already empty and stays empty. */
+      clearPromptBoxAfterDebrief(opts.isRescan
+        ? (state.originalBriefText || text) : text);
       /* Preview gate: gibberish / no confirmed facts => no preview
          call at all; the popup (requestAiPreview) shows why. */
       var previewBlocked = previewBlockReason();
@@ -7336,9 +7792,10 @@ function startAiDebrief(text, runId, opts){
         (attachmentNames
           ? " — attached " + esc(attachmentNames) + " shown to the AI"
           : "") +
+        ". Prompt cleared from the box — the verdict below keeps it." +
         (previewBlocked
-          ? ". <b>Preview not generated</b> — " + esc(previewBlocked)
-          : ". <b>AI is designing your preview…</b> — watch the popup at the " +
+          ? " <b>Preview not generated</b> — " + esc(previewBlocked)
+          : " <b>AI is designing your preview…</b> — watch the popup at the " +
             "bottom right; See preview opens the design in a new tab. " +
             "Facts and colours stay true to the prompt.");
       if (previewBlocked) errorToast("Preview not generated — " + previewBlocked);
@@ -7387,10 +7844,13 @@ function clearBriefWithUndo(){
   /* Clear during a run cancels it: resetAnalysisToEmpty aborts the
      in-flight request and invalidates the run, so no stale debrief
      lands after the clear. Undo restores the text only. */
-  var cleared = $("brief").value;
+  var cleared = $("brief").value.trim() ? $("brief").value
+    : (hiddenTranscriptText() ||
+       (state.analyzed ? (state.originalBriefText || state.briefText || "") : ""));
   var clearedName = state.clientName ||
     (($("clientName") || {}).value || "");
   $("brief").value = ""; state.clientName = "";
+  clearHiddenTranscript("clear");
   var cnClear = $("clientName"); if (cnClear) cnClear.value = "";
   resetAnalysisToEmpty(); renderGate(); $("brief").focus();
   if (typeof clearDraft === "function") clearDraft();
@@ -7429,11 +7889,22 @@ if (analyseCancelBtn) analyseCancelBtn.addEventListener("click", function(){
   $("brief").focus();
 });
 window.__BRIEFREADY_MAIN_WIRED__ = true;
+$("brief").addEventListener("focus", function(){
+  /* A stale ready/error preview popup never sits over Debrief while
+     the user is starting a new prompt (reopen it from Saved briefs). */
+  if (state.analyzed && previewState().status !== "loading" &&
+      $("previewPopup") && !$("previewPopup").hidden){
+    previewPopupDismissedKey = previewPopupKey();
+    renderPreviewPopup();
+  }
+});
 $("brief").addEventListener("input", function(){
   try {
     renderGate();
     if (typeof renderAttachThumbs === "function") renderAttachThumbs();
-    if (!$("brief").value.trim() && state.analyzed) resetAnalysisToEmpty();
+    if (!$("brief").value.trim() && state.analyzed &&
+        !state.promptClearedAfterDebrief && !hiddenTranscriptText())
+      resetAnalysisToEmpty();
     else scheduleNewEntryCheck("brief");
   } catch (err) {
     var text = $("brief").value || "";
@@ -7644,6 +8115,8 @@ document.addEventListener("keydown", function(e){
       }
       /* Land on the prompt-pasting part, ready to type/paste. */
       ensureBriefUsable(true);
+      if (typeof maybeShowThemeHint === "function")
+        setTimeout(maybeShowThemeHint, 650);
       setTimeout(function(){
         leaving = false;
         if (intro && entered && intro.classList.contains("leaving")){
@@ -7687,6 +8160,23 @@ document.addEventListener("keydown", function(e){
   }
 
   try {
+    if (window.__BRIEFREADY_CLIENT_APPROVAL__ ||
+        document.body.classList.contains("client-approval-mode")){
+      /* Isolated client approval: no cover, no workspace (CSS hides
+         it), client section only. Never show/resurrect the intro. */
+      entered = true; ready = true;
+      setAppInert(false);
+      document.body.classList.remove("intro-open");
+      document.body.classList.add("app-entered", "client-approval-mode");
+      if (intro){
+        setCritical(intro, "display", "none");
+        setCritical(intro, "visibility", "hidden");
+        setCritical(intro, "pointer-events", "none");
+        intro.setAttribute("aria-hidden", "true");
+      }
+      window.__BRIEFREADY_INTRO_WIRED__ = true;
+      return;
+    }
     /* The inline failsafe may already have opened the app (slow, stale or
        missing main script, fallback Start click). Never re-lock it. */
     if (window.__BRIEFREADY_INTRO_UNLOCKED__ ||
@@ -7706,6 +8196,8 @@ document.addEventListener("keydown", function(e){
         intro.setAttribute("aria-hidden", "true");
       }
       ensureBriefUsable(false);
+      if (typeof maybeShowThemeHint === "function")
+        setTimeout(maybeShowThemeHint, 650);
       if (startBtn) startBtn.addEventListener("click", enterApp);
       wireLogo();
       window.__BRIEFREADY_INTRO_WIRED__ = true;
@@ -7797,32 +8289,26 @@ document.addEventListener("keydown", function(e){
   }
 })();
 
-/* ============ Autosave prompt + answers (v57) =====================
-   The brief text, saved answers and half-typed answers are kept on
-   this device as you type, and restored on the next visit. Clear
-   removes the draft. Nothing leaves the browser. */
+/* ============ Reload clears every entry (v72) =====================
+   DEVU, 2026-12-25: "reloading the browser clears every entry".
+   The v57 draft autosave/restore is GONE: nothing typed in this
+   session is written to storage, any old draft key is deleted, and
+   a fresh load starts with every session entry empty — brief text,
+   client name, logo/product attachments, reference screenshots and
+   links, verdict/results, answers, approval/scope/intake text, the
+   preview edit box and the preview popup. Browser form-restore is
+   also wiped (inputs carry autocomplete="off" and are cleared here).
+   KEPT (device history, not session entries): Saved briefs with
+   their previews, the client approval record + approved baseline,
+   theme choice, and the last layout suggestion. Cover-first is
+   untouched. final-features.js runs after this and still handles
+   PWA share-target text and #approve=/#approved= links on load, so
+   those incoming entries land on the cleared page as before. */
 var DRAFT_KEY = "briefready-draft-v57";
 var draftPending = {}, draftBriefText = "", draftSaveTimer = null;
 function saveDraft(){
-  try{
-    var pending = {};
-    Array.prototype.forEach.call(document.querySelectorAll("[data-answer-for]"), function(inp){
-      var it = (typeof findItem === "function") ? findItem(Number(inp.dataset.answerFor)) : null;
-      if (it && inp.value.trim()) pending[normQuestion(it.q || it.text)] = inp.value;
-    });
-    draftPending = pending;
-    draftBriefText = $("brief").value;
-    if (!draftBriefText.trim() && !state.answerRecords.length &&
-        !(state.clientName || "").trim()){
-      localStorage.removeItem(DRAFT_KEY); return;
-    }
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({
-      brief: draftBriefText, answers: state.answerRecords,
-      clientName: (state.clientName ||
-        (($("clientName") || {}).value || "")).trim(),
-      pending: pending, ts: Date.now()
-    }));
-  }catch(e){ /* storage blocked: autosave is best-effort */ }
+  /* No autosave anymore — just make sure no old draft survives. */
+  try{ localStorage.removeItem(DRAFT_KEY); }catch(e){}
 }
 function scheduleSaveDraft(){
   clearTimeout(draftSaveTimer);
@@ -7832,35 +8318,120 @@ function clearDraft(){
   draftPending = {}; draftBriefText = "";
   try{ localStorage.removeItem(DRAFT_KEY); }catch(e){}
 }
-document.addEventListener("input", function(e){
-  var t = e.target;
-  if (t && (t.id === "brief" || t.id === "clientName" ||
-            t.hasAttribute("data-answer-for") ||
-            t.hasAttribute("data-edit-answer")))
-    scheduleSaveDraft();
+function clearSessionEntriesOnLoad(){
+  clearDraft();
+  clearHiddenTranscript("reload");
+  /* Brief + client name */
+  if ($("brief")) $("brief").value = "";
+  if ($("clientName")) $("clientName").value = "";
+  state.clientName = "";
+  state.answerRecords = []; state.answers = {};
+  /* Attachments: logo/product images */
+  (state.productImages || []).forEach(function(im){
+    if (im && im.url) try{ URL.revokeObjectURL(im.url); }catch(e){}
+  });
+  state.productImages = [];
+  /* References: screenshots + links (+ the link box) */
+  if (typeof refs !== "undefined"){
+    refs.forEach(function(r){
+      if (r && r.kind === "image" && r.url)
+        try{ URL.revokeObjectURL(r.url); }catch(e){}
+    });
+    refs.length = 0;
+  }
+  if ($("linkInput")) $("linkInput").value = "";
+  if ($("linkMsg")) $("linkMsg").textContent = "";
+  /* Every file input (images, WhatsApp .txt, voice, saved import) */
+  ["productInput","fileInput","waFileInput","voiceFileInput",
+   "savedImportInput"].forEach(function(id){
+    var n = $(id); if (n) try{ n.value = ""; }catch(e){}
+  });
+  /* Intake: voice player/chip + status back to the starting line */
+  var audio = $("intakeAudio");
+  if (audio){
+    try{ audio.pause(); }catch(e){}
+    audio.removeAttribute("src"); audio.hidden = true;
+  }
+  if ($("voiceChip")) $("voiceChip").hidden = true;
+  if ($("voicePlayer")) $("voicePlayer").hidden = true;
+  if ($("intakeStatus")) $("intakeStatus").textContent =
+"Choose an input above.";
+  if ($("voiceLang")) $("voiceLang").value = "en-IN";
+  /* Verdict/results + corrected prompt + preview popup/edit box.
+     resetAnalysisToEmpty clears state, cats, x-ray, corrected text
+     and the preview; the rest is belt-and-braces for restored DOM. */
+  if (typeof resetAnalysisToEmpty === "function") resetAnalysisToEmpty();
+  if ($("corrected")) $("corrected").value = "";
+  if ($("archSel")) $("archSel").value = "";
+  if ($("varSel")) $("varSel").value = "";
+  if ($("previewEditInput")) $("previewEditInput").value = "";
+  if ($("previewEditBox")) $("previewEditBox").hidden = true;
+  if ($("previewPopup")) $("previewPopup").hidden = true;
+  if ($("newEntryPopup")) $("newEntryPopup").hidden = true;
+  if ($("blueprintPreview")){
+    $("blueprintPreview").hidden = true;
+    $("blueprintPreview").textContent = "";
+  }
+  /* Approval + scope session text (record/baseline history stays) */
+  ["approvalLinkOut","importApprovalText","scopeInput"].forEach(function(id){
+    var n = $(id); if (n) n.value = "";
+  });
+  if ($("scopeResult")) $("scopeResult").innerHTML = "";
+  if ($("waApprovalLink")) $("waApprovalLink").hidden = true;
+  /* Client approval view starts closed; a #approve= link reopens it
+     from final-features.js right after this. */
+  if ($("clientApproval")) $("clientApproval").hidden = true;
+  if ($("clientApprovalBody")) $("clientApprovalBody").innerHTML = "";
+  /* Saved-briefs search is a session entry too — clear + re-render
+     the (kept) saved list unfiltered. */
+  if ($("savedSearch")) $("savedSearch").value = "";
+  if (typeof renderSavedBriefs === "function") renderSavedBriefs();
+  document.body.classList.remove("has-debrief");
+}
+clearSessionEntriesOnLoad();
+/* Why text could survive a reload before: browser form-restore /
+   bfcache. autocomplete="off" alone does not stop either — Chrome
+   restores textarea values on reload and restores the whole page
+   (scripts do NOT re-run) from the back/forward cache. So force the
+   same clear on pageshow: always for a bfcache restore
+   (event.persisted), and on the first pageshow/load too unless the
+   user has already started typing/entering in this load. Saved
+   briefs/previews, approval record/baseline and theme stay. The
+   isolated #approve= client view is never wiped. */
+var sessionInteracted = false;
+["pointerdown", "keydown", "input"].forEach(function(ev){
+  document.addEventListener(ev, function(){ sessionInteracted = true; },
+    {capture:true, passive:true});
 });
-(function restoreDraft(){
-  try{
-    var raw = localStorage.getItem(DRAFT_KEY);
-    if (!raw) return;
-    var d = JSON.parse(raw);
-    if (!d || typeof d.brief !== "string" ||
-        (!d.brief.trim() && !(d.clientName || "").trim())) return;
-    $("brief").value = d.brief;
-    if (typeof d.clientName === "string" && d.clientName.trim()){
-      state.clientName = d.clientName;
-      var cnEl = $("clientName"); if (cnEl) cnEl.value = d.clientName;
+function forceClearRestoredEntries(reason){
+  if (document.body.classList.contains("client-approval-mode")) return;
+  /* A #approved= return link importing on this load must not be
+     wiped by the initial pageshow/load clear racing its decode. */
+  if (reason !== "bfcache" && /^#approved=/.test(window.location.hash || ""))
+    return;
+  clearSessionEntriesOnLoad();
+  if (typeof renderGate === "function") renderGate();
+  if (typeof renderCats === "function") renderCats();
+}
+window.addEventListener("pageshow", function(e){
+  if (e && e.persisted){
+    /* bfcache restore = reload-like return: entries blank, cover
+       first again, Saved briefs retained. */
+    sessionInteracted = false;
+    forceClearRestoredEntries("bfcache");
+    if (!document.body.classList.contains("client-approval-mode") &&
+        typeof window.__BRIEFREADY_SHOW_INTRO__ === "function"){
+      document.body.classList.add("intro-open");
+      document.body.classList.remove("app-entered");
+      window.__BRIEFREADY_SHOW_INTRO__();
     }
-    draftBriefText = d.brief;
-    draftPending = (d.pending && typeof d.pending === "object") ? d.pending : {};
-    if (Array.isArray(d.answers) && d.answers.length){
-      state.answerRecords = d.answers.filter(function(r){
-        return r && r.q && r.answer;
-      });
-      rebuildAnswersDict();
-    }
-  }catch(e){ /* corrupt draft: start clean */ }
-})();
+    return;
+  }
+  if (!sessionInteracted) forceClearRestoredEntries("pageshow");
+});
+window.addEventListener("load", function(){
+  if (!sessionInteracted) forceClearRestoredEntries("load");
+});
 
 /* ============ Init ============ */
 renderGate();

@@ -1,5 +1,400 @@
 
-function isGibberish(t){const w=String(t||"").toLowerCase().replace(/[^a-z\s]/g," ").split(/\s+/).filter(x=>x.length>1);if(w.length<3)return true;const long=w.filter(x=>x.length>=3);const vowelRatio=long.length?long.filter(x=>/[aeiou]/.test(x)).length/long.length:1;const clusterRatio=w.filter(x=>/[^aeiou]{4,}/.test(x)).length/w.length;const avgLen=w.reduce((a,x)=>a+x.length,0)/w.length;const uniq=new Set(w).size/w.length;const known=new Set("the and for with need want website site page menu shop cafe gym jaldi chahiye hai aur please make".split(" "));const hits=w.filter(x=>known.has(x)).length;let score=0;if(vowelRatio<0.45)score+=2;else if(vowelRatio<0.65)score+=1;if(clusterRatio>0.35)score+=2;else if(clusterRatio>0.2)score+=1;if(avgLen>9)score+=1;if(uniq<0.45&&w.length>8)score+=1;if(hits===0)score+=1;return score>=3;}
+// ---- shared server signal/gibberish gate + raw-key humanizer ----
+// Mirrors the frontend gate so a direct API call gets the same answer:
+// keyboard mash, lorem filler and word-loops are gibberish; real
+// English/Hindi/Hinglish (incl. Devanagari) and short legit messages
+// ("add blog", "logo bada karo", "same rakho") pass.
+const _KNOWN_WORDS = new Set(("the and for with need want website site page pages menu shop cafe gym " +
+  "jaldi chahiye hai hain aur please make add also change remove instead update replace payment blog booking order delivery price colour color design logo photo photos video image images section sections feature features home contact about gallery form login signup cart checkout " +
+  "bhai sir dikhao dikhana lekin nahi nahin bas rakho naam banani baad batata students liye special sabse main attach raha wahi badi honi pehle dikhe saath bilkul jagah heavy bhi dark overall aaye kal tak budget rupees lakh thousand purpose homepage title deadline launch audience customers visitors content reference inspiration animation layout exactly exact confirm approved approval question questions answer answers wedding birthday school college hospital clinic salon bakery jewellery jewelry furniture travel hotel tickets courses coaching tuition repair plumbing electrician interior architect lawyer doctor dental pharmacy grocery kirana boutique tailoring printing packaging logistics transport rental property realestate " +
+  "restaurant food coffee tea kitchen table tables reservation reservations enquiry inquiry whatsapp call phone email address location map hours timings open opening services service products product catalogue catalog prices pricing offers offer discount team portfolio projects project resume testimonials reviews faq newsletter search filters membership plans plan packages package trial dashboard charts alerts roadmap progress showreel classes class schedule timetable trainers trainer chef staff instructors instructor yoga fitness workout workouts strength rhythm sync myth hymn try gyms " +
+  "business name type goal primary action actions button buttons cta hero header footer nav navigation language hindi english version loyalty rewards reward points program programme gateway online offline store stores selling sell buy buying customers customer client clients user users visitor people family memories memory photoshoot photographer designer developer freelancer artist agency marketing branding studio platform saas admin panel analytics data report reports chart metric metrics " +
+  "red blue green yellow orange pink purple violet magenta cyan teal black white grey gray brown gold silver maroon navy beige cream terracotta mustard sage olive rust sand charcoal ivory coral peach lavender plum burgundy emerald mint khaki bronze copper aqua turquoise indigo rose lime sky light dark modern premium bold simple clean elegant luxury professional good great nice best fast soon urgent asap quality " +
+  "same unchanged keep retain waisa waise purana wala walaa kuch change nahi mat karo karna karke mein me se ko ka ki ke liye hoga hogi chahiye chaiye chahta chahti bana banao banana banwana lagao lagana dedo dena batao batana accha acha achha bahut bohot thoda zyada kam abhi aaj phir sirf jaise aisa kaun kahan kab kyun kitna kitne kitni rupay rupaye hazaar hazar crore dukaan bhaiya didi madam ji wali wale bina andar bahar upar neeche samne peeche look looks " +
+  "ui ux cv ai ok js ts db os pc tv qr id ad ads seo otp emi gst pan kyc api url www app web vlog reel reels youtube paytm phonepe gpay neft imps cod mrp gstin january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday").split(" "));
+const _STOP_WORDS = new Set("the a an and or but for with without of to in on at by from is are was were be been it its this that these those i we you he she they my our your me us him her them please also just really very so as if then than too can could should would will shall do does did done have has had having make made get got want wants need needs chahiye hai hain aur bhi kar karo karna karke mein me se ko ka ki ke liye wala wali hoga hogi".split(" "));
+const _JUNK_WORDS = new Set("asdf qwer zxcv hjkl qwerty asdfgh zxcvbn blah test testing dummy placeholder foo bar xyz abc abcd pqr xxx yyy zzz hello hi hey thanks thank random gibberish something anything whatever stuff".split(" "));
+const _LOREM_WORDS = new Set("lorem ipsum dolor amet consectetur adipiscing elit eiusmod tempor incididunt labore dolore magna aliqua enim minim veniam quis nostrud ullamco laboris aliquip commodo consequat duis aute irure reprehenderit voluptate velit esse cillum fugiat nulla pariatur excepteur sint occaecat cupidatat proident culpa officia deserunt mollit anim laborum".split(" "));
+const _KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm", "poiuytrewq", "lkjhgfdsa", "mnbvcxz"];
+function _hasKeyboardWalk(w) {
+  if (w.length < 4) return false;
+  for (let i = 0; i + 4 <= w.length; i++) {
+    const gram = w.slice(i, i + 4);
+    if (_KEYBOARD_ROWS.some((r) => r.includes(gram))) return true;
+  }
+  return false;
+}
+function _plausibleWord(w) {
+  if (_LOREM_WORDS.has(w) || _JUNK_WORDS.has(w)) return false;
+  if (_KNOWN_WORDS.has(w) || _STOP_WORDS.has(w)) return true;
+  const letters = w.replace(/['-]/g, "");
+  if (letters.length < 3) return false;
+  if (/(.)\1\1/.test(letters)) return false;
+  if (_hasKeyboardWalk(letters)) return false;
+  const vowels = (letters.match(/[aeiou]/g) || []).length;
+  if (!vowels) return letters.length <= 5 && /^[^aeiouy]+y[^aeiouy]{0,2}$/.test(letters);
+  const ratio = vowels / letters.length;
+  if (ratio < 0.18 || ratio > 0.82) return false;
+  let maxRun = 0;
+  letters.split(/[aeiou]+/).forEach((run) => { if (run.length > maxRun) maxRun = run.length; });
+  if (maxRun >= 5 || (maxRun === 4 && letters.length < 7)) return false;
+  if (letters.length >= 6) {
+    let loop = true;
+    for (let i = 2; i < letters.length; i++)
+      if (letters[i] !== letters[i % 2]) { loop = false; break; }
+    if (loop) return false;
+  }
+  return true;
+}
+function isGibberish(t) {
+  const trimmed = String(t || "").trim();
+  if (!trimmed) return true;
+  const indic = (trimmed.match(/[\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0B80-\u0BFF\u0C00-\u0C7F\u0D00-\u0D7F]/g) || []).length;
+  if (indic >= 8) return /^(.)\1+$/.test(trimmed.replace(/\s/g, ""));
+  const words = trimmed.toLowerCase().match(/[a-z][a-z'-]*/g) || [];
+  if (words.length < 2) return true;
+  const junk = words.filter((w) => _JUNK_WORDS.has(w) || _LOREM_WORDS.has(w)).length;
+  if (junk >= Math.ceil(words.length / 2)) return true;
+  const plausible = words.filter(_plausibleWord).length;
+  if (plausible / words.length < 0.5) return true;
+  const meaningful = words.filter((w) => w.length >= 3 && !_STOP_WORDS.has(w));
+  const uniqueMeaningful = new Set(meaningful.filter(_plausibleWord));
+  if (meaningful.length >= 4 && uniqueMeaningful.size < 3) return true;
+  if (meaningful.length >= 8 && uniqueMeaningful.size / meaningful.length < 0.34) return true;
+  return false;
+}
+// A brief needs some buildable signal (business / purpose / page /
+// feature / colour / budget / deadline / audience...), not just
+// plausible filler like "make something nice please jaldi".
+const _SIGNAL_RE = /\b(website|site|webpage|page|pages|homepage|landing|portfolio|shop|store|cafe|restaurant|bakery|gym|salon|clinic|hospital|school|college|hotel|agency|studio|business|brand|company|menu|gallery|booking|reservation|order|ordering|delivery|payment|checkout|cart|blog|contact|about|services|products|catalogue|catalog|pricing|prices|form|enquiry|inquiry|whatsapp|call|phone|email|address|location|map|logo|photo|photos|image|images|video|design|layout|colours?|colors?|red|blue|green|yellow|orange|pink|purple|cyan|teal|black|white|terracotta|mustard|sage|budget|rupees|deadline|launch|audience|customers?|clients?|students?|visitors?|purpose|goal|button|cta|hero|header|footer|nav|section|sections|feature|features|dashboard|login|signup|membership|loyalty|newsletter|testimonials?|reviews?|faq|hindi|language|wedding|birthday|family|memories|photographer|designer|developer|freelancer|artist|coach|coaching|tuition|courses?|classes|schedule|team|projects?|resume|offers?|discount|dukaan|banani|banana|banwana|website chahiye|chahiye)\b|₹|\brs\.?\s*\d|\d\s*(k|lakh|hazaar|hazar)\b/i;
+function hasBriefSignal(t) {
+  const trimmed = String(t || "").trim();
+  if (!trimmed) return false;
+  const indic = (trimmed.match(/[\u0900-\u097F]/g) || []).length;
+  if (indic >= 8) return true;
+  if (_SIGNAL_RE.test(trimmed)) return true;
+  const words = trimmed.toLowerCase().match(/[a-z][a-z'-]*/g) || [];
+  const unique = new Set(words.filter((w) => w.length >= 3 && !_STOP_WORDS.has(w) && _plausibleWord(w)));
+  return unique.size >= 12;
+}
+// Raw internal keys must never reach a human: primaryGoal ->
+// "purpose / main action", site-type -> "site type", hero-centre ->
+// "hero centre". Evidence quotes are NOT passed through this.
+const _RAW_KEY_LABELS = {
+  primarygoal: "purpose / main action", primary_goal: "purpose / main action",
+  "primary-goal": "purpose / main action", mainaction: "main action",
+  sitetype: "site type", "site-type": "site type", businessname: "business name",
+  businesstype: "business type", exacttitle: "exact title",
+  exacttitleprovided: "exact title provided", logoprovided: "logo provided",
+  photosprovided: "photos provided", textprovided: "text provided",
+  namedcolours: "named colours", namedcolors: "named colours",
+  namedcolournames: "named colours", clientanswers: "client answers",
+  clientname: "client name", originalbrief: "original brief",
+  rejectedfeatures: "rejected features", focuspoints: "focus points",
+  validpromptcriteria: "prompt checks", suggestedlayout: "suggested layout",
+  sectionorder: "section order", styledirection: "style direction",
+  clarityimpact: "clarity impact", newrequest: "new request",
+  newmessage: "new message", "hero-centre": "hero centre",
+  "hero-center": "hero centre", "hero-background": "hero background",
+  "first-section": "first section", "prominent-cta": "prominent call to action",
+  "must-ask": "must ask", "to-be-confirmed": "to be confirmed",
+};
+function humanizeKeyText(s) {
+  let out = String(s == null ? "" : s);
+  for (const [raw, label] of Object.entries(_RAW_KEY_LABELS)) {
+    const esc = raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp("\\b" + esc + "\\b", "gi"), label);
+  }
+  // Remaining lowerCamelCase / snake_case keys (brands like WhatsApp /
+  // BriefReady start uppercase and are left alone).
+  out = out.replace(/\b[a-z]+(?:[A-Z][a-z]+)+\b/g, (m) =>
+    m.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
+  out = out.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (m) => m.replace(/_/g, " "));
+  return out;
+}
+
+// ---- named colours: every colour the client named, incl. the ones
+// the frontend palette missed (terracotta, sage, rust, sand...).
+const COLOUR_DEFS = {
+  "sky blue": "#38bdf8", "light blue": "#4fc9ff", "dark blue": "#1d4ed8",
+  "navy blue": "#1e3a8a", "forest green": "#14532d", "olive green": "#5b7c1e",
+  "mint green": "#25e6a3", "rose gold": "#e0a387", "off white": "#faf7f0",
+  "off-white": "#faf7f0", "hot pink": "#ec4899", "baby pink": "#f9a8d4",
+  terracotta: "#c65d3b", cyan: "#06b6d4", aqua: "#22d3ee",
+  turquoise: "#14b8a6", teal: "#0d9488", navy: "#1e3a8a", blue: "#2563eb",
+  indigo: "#4f46e5", violet: "#7c3aed", purple: "#9333ea",
+  lavender: "#a78bfa", plum: "#86198f", magenta: "#d946ef", pink: "#ec4899",
+  rose: "#f43f5e", coral: "#ff7f50", peach: "#ff9e5e", red: "#dc2626",
+  maroon: "#7f1d1d", burgundy: "#881337", orange: "#ea580c",
+  rust: "#b7410e", amber: "#d97706", yellow: "#eab308", mustard: "#e3a008",
+  gold: "#f2b705", lime: "#84cc16", green: "#16a34a", emerald: "#059669",
+  mint: "#25e6a3", sage: "#87a878", olive: "#7d9b00", brown: "#a34d12",
+  bronze: "#c47b3a", copper: "#b87333", khaki: "#b3ac4e", sand: "#d6c29a",
+  beige: "#e6cb96", cream: "#ffe9ae", ivory: "#fffff0", white: "#ffffff",
+  silver: "#c0c0c0", grey: "#6b7280", gray: "#6b7280", charcoal: "#374151",
+  black: "#111111",
+};
+function coloursNamedIn(text, excludeSpan) {
+  // -> [{name, hex, evidence}] in order of first mention. A colour
+  // that only appears inside the business name ("Blue Door Cafe")
+  // is a name, not a colour choice — excludeSpan covers that span.
+  const src = String(text || "");
+  const low = src.toLowerCase();
+  const names = Object.keys(COLOUR_DEFS).sort((a, b) => b.length - a.length);
+  const found = [], seen = new Set(), claimed = [];
+  for (const name of names) {
+    let from = 0;
+    while (true) {
+      const idx = low.indexOf(name, from);
+      if (idx === -1) break;
+      from = idx + name.length;
+      const before = low[idx - 1] || " ", after = low[idx + name.length] || " ";
+      if (/[a-z]/.test(before) || /[a-z]/.test(after)) continue;
+      if (claimed.some(([s, e]) => idx < e && idx + name.length > s)) break;
+      if (excludeSpan && idx >= excludeSpan[0] && idx < excludeSpan[1]) continue;
+      claimed.push([idx, idx + name.length]);
+      const canon = name === "grey" ? "gray" : name.replace("-", " ");
+      if (!seen.has(canon)) {
+        seen.add(canon);
+        found.push({ name: canon, hex: COLOUR_DEFS[name],
+          evidence: src.slice(idx, idx + name.length), at: idx });
+      }
+      break;
+    }
+  }
+  const hexRe = /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi;
+  let m;
+  while ((m = hexRe.exec(src)) !== null) {
+    let hx = m[0].toLowerCase();
+    if (hx.length === 4) hx = "#" + hx[1] + hx[1] + hx[2] + hx[2] + hx[3] + hx[3];
+    if (seen.has(hx)) continue;
+    seen.add(hx);
+    found.push({ name: hx, hex: hx, evidence: m[0], at: m.index });
+  }
+  return found.sort((a, b) => a.at - b.at)
+    .map(({ name, hex, evidence }) => ({ name, hex, evidence }));
+}
+
+// ---- preview completeness: checklist, validator, repair ----
+// A preview is complete only when the nav carries every page/
+// section label, every confirmed section/page is present, the
+// primary CTA and any confirmed form exist, every named colour is
+// actually used, and the document is not truncated. The race holds
+// incomplete candidates for a better model (best-available, like
+// weak SVG art); the winner is then repaired deterministically for
+// anything still missing — repair adds only the missing pieces to
+// the AI's fresh design, it is not a template.
+function _escHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function _visibleText(html) {
+  return String(html || "")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+function _sigWords(label) {
+  return [...new Set(String(label || "").toLowerCase()
+    .match(/[a-z][a-z'-]*/g)?.filter((w) =>
+      w.length >= 4 && !_STOP_WORDS.has(w) &&
+      !/^(include|section|page|mentioned|confirmed|details|website|site)$/.test(w)) || [])]
+    .slice(0, 6);
+}
+function _labelPresent(visibleLower, label) {
+  const clean = String(label || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!clean) return true;
+  if (visibleLower.includes(clean)) return true;
+  const words = _sigWords(clean);
+  if (!words.length) return visibleLower.includes(clean);
+  const hit = words.filter((w) => visibleLower.includes(w)).length;
+  return hit >= Math.ceil(words.length * 0.6);
+}
+function _cleanConfirmed(item) {
+  return humanizeKeyText(String(typeof item === "string" ? item : item?.text || "")
+    .replace(/^Include:\s*/i, "").trim());
+}
+function previewChecklist(brief) {
+  const original = String(brief?.originalBrief || brief?.originalText || "");
+  const answersText = brief?.clientAnswers && typeof brief.clientAnswers === "object"
+    ? Object.values(brief.clientAnswers).join(" ") : "";
+  const confirmed = (Array.isArray(brief?.confirmed) ? brief.confirmed : [])
+    .map(_cleanConfirmed)
+    .filter((t) => t && !/^rejected/i.test(t) &&
+      !/^colours? mentioned:/i.test(t) && !/^style mentioned:/i.test(t) &&
+      !/^audience:/i.test(t));
+  const sectionOrder = (Array.isArray(brief?.sectionOrder) ? brief.sectionOrder : [])
+    .map((s) => humanizeKeyText(String(s)))
+    .filter((s) => s && !/^(header|hero|footer)/i.test(s));
+  const pageNames = [];
+  const addPage = (n) => {
+    const name = humanizeKeyText(String(n || "").trim());
+    if (name && !pageNames.some((p) => p.toLowerCase() === name.toLowerCase()))
+      pageNames.push(name);
+  };
+  (Array.isArray(brief?.pages) ? brief.pages : []).forEach((p) =>
+    addPage(typeof p === "string" ? p : p?.name));
+  String(brief?.known?.pages || "").split(/[,/·|]/).forEach(addPage);
+  const navLabels = [...new Set([...pageNames, ...sectionOrder]
+    .map((s) => s.replace(/\s*[\/&].*$/, "").trim()).filter(Boolean))].slice(0, 10);
+  const sections = [...new Set([...sectionOrder, ...pageNames]
+    .filter((s) => !/^(home|homepage)$/i.test(s)))].slice(0, 12);
+  const probe = (original + " " + confirmed.join(" ") + " " + answersText + " " +
+    String(brief?.purpose?.primaryGoal || "") + " " +
+    (brief?.purpose?.actions || []).join(" ")).toLowerCase();
+  let cta = (brief?.purpose?.actions || [])
+    .map((a) => humanizeKeyText(String(a))).find(Boolean) || null;
+  if (!cta) {
+    cta = /book a table|table booking|reserve/.test(probe) ? "Book a Table"
+      : /\bbooking\b|book now|appointment/.test(probe) ? "Book Now"
+      : /order online|order now|online ordering/.test(probe) ? "Order Now"
+      : /whatsapp/.test(probe) ? "Chat on WhatsApp"
+      : /\bcall\b|phone/.test(probe) ? "Call Now"
+      : /enquiry|inquiry|get a quote/.test(probe) ? "Send Enquiry"
+      : /shop now|buy online|add to cart/.test(probe) ? "Shop Now"
+      : /contact/.test(probe) ? "Contact Us" : null;
+  }
+  const formRequired = /\b(contact form|enquiry form|inquiry form|booking form|lead form|form)\b/.test(probe) ||
+    Boolean(cta && /book|enquiry/.test(cta.toLowerCase()) &&
+      /\b(form|booking|enquiry|appointment|reservation)\b/.test(probe));
+  const formKind = /book|reservation|appointment/.test(probe) ? "booking" : "contact";
+  const title = String(brief?.known?.title || brief?.business?.name ||
+    brief?.clientName || "").trim() || null;
+  return { confirmed, navLabels, sections, cta, formRequired, formKind, title };
+}
+function previewCompleteness(html, checklist, named) {
+  const visible = _visibleText(html);
+  const lower = visible.toLowerCase();
+  const missing = [];
+  let total = 0, present = 0;
+  const check = (ok, kind, label) => {
+    total++; if (ok) present++; else missing.push({ kind, label });
+  };
+  const navRegion = (String(html).match(/<(?:nav|header|aside)[\s\S]*?<\/(?:nav|header|aside)>/gi) || [])
+    .join(" ");
+  const navLower = _visibleText(navRegion).toLowerCase();
+  check(Boolean(navRegion) || checklist.navLabels.length === 0, "nav", "Navigation");
+  for (const label of checklist.navLabels)
+    check(_labelPresent(navLower || lower, label), "nav-label", label);
+  check(/<h1[\s>]/i.test(html), "hero", "Hero heading");
+  if (checklist.title) check(lower.includes(checklist.title.toLowerCase()), "title", checklist.title);
+  for (const label of checklist.sections)
+    check(_labelPresent(lower, label), "section", label);
+  for (const item of checklist.confirmed.slice(0, 14))
+    check(_labelPresent(lower, item), "confirmed", item.slice(0, 90));
+  if (checklist.cta) {
+    const ctaWords = _sigWords(checklist.cta);
+    const hasButton = /<(?:button|a)[\s>][\s\S]*?<\/(?:button|a)>/i.test(html);
+    check(hasButton && (lower.includes(checklist.cta.toLowerCase()) ||
+      ctaWords.some((w) => lower.includes(w))), "cta", checklist.cta);
+  }
+  if (checklist.formRequired) {
+    const inputs = (String(html).match(/<(?:input|textarea|select)\b/gi) || []).length;
+    check(/(?:<form[\s>]|role\s*=\s*["']form["'])/i.test(html) && inputs >= 2, "form",
+      checklist.formKind === "booking" ? "Booking form" : "Contact / enquiry form");
+  }
+  for (const c of missingColours(html, named))
+    check(false, "colour", c.name);
+  total += named.length - missing.filter((m) => m.kind === "colour").length;
+  present += named.length - missing.filter((m) => m.kind === "colour").length;
+  check(/<footer[\s>]/i.test(html), "footer", "Footer");
+  const trimmed = String(html).trim();
+  const truncated = !/<\/html>\s*$/i.test(trimmed) || !/<\/body>/i.test(trimmed) ||
+    /<[^>]*$/.test(trimmed);
+  check(!truncated, "truncation", "Complete document (not cut off)");
+  return { score: total ? present / total : 1, present, total,
+    missing, truncated, complete: missing.length === 0 };
+}
+function _repairPreview(html, checklist, named, report) {
+  // Add ONLY what is missing, styled with the named colours, before
+  // the footer (or at the end of body). Returns {html, repaired}.
+  let out = String(html || "");
+  const repaired = [];
+  const missing = report?.missing || [];
+  const has = (kind) => missing.some((m) => m.kind === kind);
+  const primary = named[0]?.hex || "#374151";
+  const accent = named[1]?.hex || named[0]?.hex || "#6b7280";
+  const insertBeforeFooter = (block) => {
+    if (/<footer[\s>]/i.test(out)) out = out.replace(/(<footer[^>]*>)/i, block + "$1");
+    else if (/<\/body>/i.test(out)) out = out.replace(/<\/body>/i, block + "</body>");
+    else out += block;
+  };
+  // Strip a partial trailing tag from a truncated stream first.
+  if (/<[^>]*$/.test(out.trim())) out = out.replace(/<[^>]*$/, "");
+  const navMissing = missing.filter((m) => m.kind === "nav-label").map((m) => m.label);
+  if (has("nav") || navMissing.length) {
+    const labels = [...new Set([...(has("nav") ? checklist.navLabels : []),
+      ...navMissing])];
+    if (labels.length) {
+      const nav = `<nav aria-label="Site" style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:14px 22px;background:${primary};color:#fff">` +
+        (checklist.title ? `<strong style="margin-right:auto">${_escHtml(checklist.title)}</strong>` : "") +
+        labels.map((l) =>
+          `<a href="#${_escHtml(l.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}" style="color:#fff;text-decoration:none;font-weight:600">${_escHtml(l)}</a>`).join("") +
+        (checklist.cta ? `<a href="#contact" style="background:${accent};color:#fff;padding:8px 16px;border-radius:999px;text-decoration:none;font-weight:700">${_escHtml(checklist.cta)}</a>` : "") +
+        `</nav>`;
+      out = /<body[^>]*>/i.test(out)
+        ? out.replace(/(<body[^>]*>)/i, "$1" + nav) : nav + out;
+      repaired.push("nav: " + labels.join(", "));
+    }
+  }
+  const sectionMissing = missing.filter((m) =>
+    m.kind === "section" || m.kind === "confirmed");
+  const seenHeadings = new Set();
+  for (const m of sectionMissing) {
+    const heading = m.kind === "section" ? m.label
+      : m.label.replace(/\s+—.*$/, "").slice(0, 60);
+    const key = heading.toLowerCase();
+    if (seenHeadings.has(key)) continue;
+    seenHeadings.add(key);
+    const id = heading.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    insertBeforeFooter(
+      `<section id="${_escHtml(id)}" style="padding:36px 22px;border-top:4px solid ${accent}">` +
+      `<h2 style="margin:0 0 10px">${_escHtml(heading)}</h2>` +
+      `<p style="border:2px dashed ${accent};border-radius:12px;padding:16px">` +
+      `${_escHtml(m.label)} — details to be confirmed from the approved brief.</p></section>`);
+    repaired.push("section: " + heading);
+  }
+  if (has("cta") && checklist.cta && !navMissing.length && !has("nav")) {
+    insertBeforeFooter(
+      `<section style="padding:28px 22px;text-align:center">` +
+      `<a href="#contact" style="display:inline-block;background:${primary};color:#fff;` +
+      `padding:14px 28px;border-radius:999px;text-decoration:none;font-weight:700">` +
+      `${_escHtml(checklist.cta)}</a></section>`);
+    repaired.push("cta: " + checklist.cta);
+  }
+  if (has("form")) {
+    const booking = checklist.formKind === "booking";
+    insertBeforeFooter(
+      `<section id="contact" style="padding:36px 22px;border-top:4px solid ${primary}">` +
+      `<h2 style="margin:0 0 14px">${booking ? "Booking form" : "Contact form"}</h2>` +
+      `<div role="form" aria-label="${booking ? "Booking form" : "Contact form"}" style="display:grid;gap:12px;max-width:520px">` +
+      `<label>Name <input name="name" type="text" style="display:block;width:100%;padding:10px;border:1px solid ${accent};border-radius:8px"></label>` +
+      `<label>Phone <input name="phone" type="tel" style="display:block;width:100%;padding:10px;border:1px solid ${accent};border-radius:8px"></label>` +
+      (booking
+        ? `<label>Date <input name="date" type="date" style="display:block;width:100%;padding:10px;border:1px solid ${accent};border-radius:8px"></label>` +
+          `<label>Guests / people <input name="guests" type="number" min="1" style="display:block;width:100%;padding:10px;border:1px solid ${accent};border-radius:8px"></label>`
+        : `<label>Message <textarea name="message" rows="4" style="display:block;width:100%;padding:10px;border:1px solid ${accent};border-radius:8px"></textarea></label>`) +
+      `<button type="button" style="background:${primary};color:#fff;border:0;padding:13px 22px;border-radius:999px;font-weight:700;cursor:pointer">${_escHtml(checklist.cta || "Send")}</button>` +
+      `</div></section>`);
+    repaired.push("form");
+  }
+  if (has("footer")) {
+    insertBeforeFooter(
+      `<footer style="padding:24px 22px;background:${primary};color:#fff">` +
+      `${_escHtml(checklist.title || "Preview")} — details to be confirmed.</footer>`);
+    repaired.push("footer");
+  }
+  if (!/<\/body>/i.test(out)) { out += "</body>"; repaired.push("closing body"); }
+  if (!/<\/html>\s*$/i.test(out.trim())) { out += "</html>"; repaired.push("closing html"); }
+  return { html: out, repaired };
+}
+function _humanizeVisible(html) {
+  return String(html || "").split(/(<style[\s\S]*?<\/style>|<[^>]+>)/gi)
+    .map((part) => part.startsWith("<") ? part : humanizeKeyText(part)).join("");
+}
+
 // BriefReady — AI-generated preview endpoint.
 // The model designs a fresh preview page every run from the debriefed brief.
 // Returns standalone HTML (no scripts); the frontend opens it in a new
@@ -111,15 +506,19 @@ function sanitise(html) {
   const start = s.search(/<!doctype html|<html[\s>]/i);
   if (start > 0) s = s.slice(start);
   // No scripts, no event handlers, no external resources, no forms/iframes.
+  // Forms are kept (a confirmed booking/contact form must exist in
+  // the preview) but neutralised: no action/method, no handlers, no
+  // javascript: URLs, no scripts/iframes/external resources.
   s = s.replace(/<script[\s\S]*?<\/script>/gi, "")
        .replace(/<iframe[\s\S]*?<\/iframe>/gi, "")
-       .replace(/<form[\s\S]*?<\/form>/gi, "")
+       .replace(/<form\b[^>]*>/gi, "<form>")
        .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+       .replace(/\s(?:href|src|action)\s*=\s*(["'])\s*javascript:[^"']*\1/gi, "")
        .replace(/<link[^>]*>/gi, "")
        .replace(/<img[^>]*src\s*=\s*["']https?:[^"']*["'][^>]*>/gi, "")
        .replace(/url\(\s*['"]?https?:[^)]*\)/gi, "none")
        .replace(/@import[^;]+;/gi, "");
-  return s.slice(0, 60000);
+  return s.slice(0, 90000);
 }
 
 const DATA_URL_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;
@@ -130,15 +529,34 @@ function validDataUrl(v, maxLen) {
 
 // Named colours from the frontend payload: [{name, hex}] — sanitised.
 function namedColoursOf(brief) {
-  const list = Array.isArray(brief?.namedColours) ? brief.namedColours : [];
+  // Payload colours PLUS every colour named in the brief text /
+  // answers / design list — the frontend palette missed terracotta
+  // (and sage/rust/sand...), so those silently vanished. Server
+  // lexicon is the authority; payload hex wins when valid.
   const out = [];
-  for (const c of list.slice(0, 10)) {
+  const push = (name, hex) => {
+    const canon = String(name || "").toLowerCase().replace(/grey/, "gray").trim();
+    if (canon && /^#[0-9a-f]{6}$/.test(hex) &&
+        !out.some((o) => o.name === canon) && out.length < 12)
+      out.push({ name: canon, hex });
+  };
+  const list = Array.isArray(brief?.namedColours) ? brief.namedColours : [];
+  for (const c of list.slice(0, 12)) {
     const name = String(c?.name || "").toLowerCase().replace(/[^a-z #]/g, "").trim();
     let hex = String(c?.hex || "").toLowerCase();
     if (/^#[0-9a-f]{3}$/.test(hex)) hex = "#" + hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3];
-    if (name && /^#[0-9a-f]{6}$/.test(hex) && !out.some((o) => o.name === name))
-      out.push({ name, hex });
+    push(name, /^#[0-9a-f]{6}$/.test(hex) ? hex : COLOUR_DEFS[name]);
   }
+  const answersText = brief?.clientAnswers && typeof brief.clientAnswers === "object"
+    ? Object.values(brief.clientAnswers).join(" ") : "";
+  const designText = (brief?.design?.colours || [])
+    .map((c) => typeof c === "string" ? c : c?.name || "").join(" ");
+  const title = String(brief?.known?.title || brief?.business?.name || "");
+  const briefText = String(brief?.originalBrief || brief?.originalText || "");
+  const titleAt = title ? briefText.indexOf(title) : -1;
+  for (const c of coloursNamedIn(briefText + " " + answersText + " " + designText,
+      titleAt === -1 ? null : [titleAt, titleAt + title.length]))
+    push(c.name, c.hex);
   return out;
 }
 
@@ -174,9 +592,15 @@ function missingColours(html, named) {
     return hx;
   });
   const hsls = hexes.map(hexToHsl);
+  for (const m of lower.matchAll(/rgba?\(\s*(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})/g)) {
+    const hx = "#" + [m[1], m[2], m[3]]
+      .map((n) => Math.min(255, +n).toString(16).padStart(2, "0")).join("");
+    hexes.push(hx); hsls.push(hexToHsl(hx));
+  }
   return named.filter((c) => {
     if (lower.includes(c.hex)) return false;
-    if (new RegExp(`\\b${c.name.replace(" ", "\\s+")}\\b`).test(lower)) return false;
+    // Naming the colour in copy ("terracotta vibes") is NOT using it:
+    // only an actual hex/rgb in the same hue family counts.
     const target = hexToHsl(c.hex);
     const present = hsls.some((x) => {
       if (NEUTRAL.has(c.name))
@@ -404,6 +828,7 @@ HARD RULES:
       const stats=editDiffStats(tokenised, html);
       if(stats.similarity<0.72||stats.tagSimilarity<0.75||stats.lenRatio<0.6||stats.lenRatio>1.6)
         throw new Error(`${model}: changed too much (${Math.round(stats.similarity*100)}% same) — rejected, preview unchanged`);
+      html=_humanizeVisible(html);
       const rename=parseRename(instruction);
       const renamed=applyRenameAll(html, rename);
       html=restoreDataImages(renamed.html, images);
@@ -438,7 +863,12 @@ export default async function handler(req, res) {
 
   if (req.body?.mode === "edit") return handlePreviewEdit(req, res, key);
   const brief = req.body?.brief || {};
-  const _bt=String(brief.originalBrief||brief.originalText||brief.text||brief.prompt||""); if(_bt && isGibberish(_bt)) return res.status(400).json({error:"Please use a proper prompt / client message",code:"gibberish"});
+  const _bt=String(brief.originalBrief||brief.originalText||brief.text||brief.prompt||"");
+  const _hasConfirmed=(Array.isArray(brief.confirmed)&&brief.confirmed.length>0)||
+    (brief.known&&Object.values(brief.known).some(v=>String(v||"").trim()))||
+    (brief.clientAnswers&&Object.values(brief.clientAnswers).some(v=>String(v||"").trim()));
+  if(_bt && (isGibberish(_bt) || (!hasBriefSignal(_bt) && !_hasConfirmed)))
+    return res.status(400).json({error:"Please use a proper prompt / client message — paste what the client actually wants built (business, purpose, pages, colours, budget…), not random letters. Nothing was sent to the AI.",code:"gibberish",gibberish:true});
   const runSeed = String(req.body?.runSeed || Math.random()).slice(0, 64);
   // ALL attachments, together, labelled by role (logo|product|reference):
   // up to 3 logo/product + 4 reference screenshots. The labelled array
@@ -476,6 +906,7 @@ export default async function handler(req, res) {
   const logo = logos[0] || null;
   const named = namedColoursOf(brief);
   const colourList = named.map((c) => `${c.name} (${c.hex})`).join(", ");
+  const checklist = previewChecklist(brief);
   const architecture = pickArchitecture(brief, runSeed);
   // A rolling strap / product grid only when actually asked for — in the
   // brief text, the frontend's marqueeAsked flag, reference tags, or a
@@ -510,6 +941,15 @@ BANNED DEFAULTS (previews kept repeating these — a design using them fails):
   : "NO uniform grid of identical product boxes/cards — present products/items exactly as the architecture says (list rows, bands, rail, zigzag…)."}
 - Never combine strap + white nav + product grid together.
 
+COMPLETENESS CHECKLIST (mandatory — a design missing any item fails):
+- Navigation (in the architecture's nav style) with a visible link for EVERY one of: ${checklist.navLabels.length ? checklist.navLabels.join(", ") : "the confirmed pages/sections"}.
+- Hero with an <h1>${checklist.title ? ` naming ${checklist.title}` : ""} and the primary call to action${checklist.cta ? ` as a real button/link labelled "${checklist.cta}"` : ""} (also repeat the CTA in its section).
+- A full section for EVERY confirmed section/page: ${checklist.sections.length ? checklist.sections.join(", ") : "every confirmed item below"} — heading text must match the label.
+- Every confirmed item visibly covered: ${checklist.confirmed.length ? checklist.confirmed.slice(0, 14).join(" | ") : "see brief JSON"}.
+${checklist.formRequired ? `- A real form (${checklist.formKind}) built as <div role="form"> with labelled <input>/<textarea> fields (name, phone${checklist.formKind === "booking" ? ", date, guests" : ", message"}) and a button${checklist.cta ? ` labelled "${checklist.cta}"` : ""}. Use role="form", NOT a <form> tag (the preview sanitiser strips <form> elements); no JavaScript.` : "- No form was confirmed — do not invent one."}
+- Footer. Complete document ending </body></html> — never stop mid-section or mid-tag; if space is tight, shorten copy/CSS, never drop a checklist item.
+- Human words only in visible copy: never raw keys like primaryGoal, site-type, hero-centre or clientAnswers.
+
 Grounding rules (strict):
 - Use ONLY facts from the brief JSON. Unknown title = "[Title?]". Never invent business name, prices (use "₹ ?"), products, menu items, hours, phone, claims, discounts or offers (no "70% OFF", "free shipping" unless the brief says so — use dashed placeholders like "offer to be confirmed" instead, including inside a marquee).
 ${named.length
@@ -536,14 +976,33 @@ ${marqueeAsked
 - Include the architecture's nav, its hero, main content sections matching confirmed type/features, and a footer with placeholders.
 - Make it genuinely beautiful: strong hierarchy, generous spacing, refined type (system serif/sans stacks), subtle borders/shadows. Responsive-ish, max-width container.
 - Add a small dashed strip at top: "Preview from confirmed details only — dashed = to be confirmed".
-Keep the whole document compact: under ~${aiImagesAsked ? '17,000' : '11,000'} characters, concise CSS with short class names; repeated blocks must be compact markup. Speed matters, but completeness matters more: logo, every product image, every named colour, and the reference blocks must all be there.
+Keep CSS concise with short class names and repeated blocks compact, but completeness beats brevity: use up to ~${aiImagesAsked ? '30,000' : '24,000'} characters so EVERY checklist item, logo, product image, named colour and reference block is fully present and the document closes properly. Truncating a section to save space is a failure.
 Return ONLY the HTML document, no markdown fences, no explanation.`;
 
   // Label every attached image so the model knows which is a logo,
   // which are products, and which are reference screenshots — all in
   // one request, none replacing another.
+  // Curated brief for the model: completeness facts first, nothing
+  // truncated mid-JSON (the old 6000-char slice cut confirmed items
+  // and answers off the end of large payloads).
+  const briefForModel = {
+    originalBrief: String(brief.originalBrief || "").slice(0, 4000),
+    title: checklist.title, known: brief.known || null,
+    business: brief.business || null, purpose: brief.purpose || null,
+    pages: brief.pages || null, sectionOrder: brief.sectionOrder || null,
+    navLabels: checklist.navLabels, sections: checklist.sections,
+    confirmed: checklist.confirmed, unclear: brief.unclear || [],
+    rejectedFeatures: brief.rejectedFeatures || [],
+    namedColours: named, primaryCta: checklist.cta,
+    formRequired: checklist.formRequired, formKind: checklist.formKind,
+    clientAnswers: brief.clientAnswers || {},
+    focusPoints: brief.focusPoints || [],
+    architecture: brief.architecture || null,
+    references: (brief.references || []).slice(0, 4),
+  };
+  const briefJson = JSON.stringify(briefForModel).slice(0, 14000);
   const content = [
-    { type: "input_text", text: "Brief JSON:\n" + JSON.stringify(brief).slice(0, 6000) },
+    { type: "input_text", text: "Brief JSON:\n" + briefJson },
   ];
   let productNo = 0, logoNo = 0, referenceNo = 0;
   images.forEach((im, idx) => {
@@ -569,7 +1028,7 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
   });
   const input = content.length > 1
     ? [{ role: "user", content }]
-    : "Brief JSON:\n" + JSON.stringify(brief).slice(0, 6000);
+    : "Brief JSON:\n" + briefJson;
 
   const models = ["gemma-4-26b-a4b-it", "deepseek-v4.1-flash-1017", MODEL, "qwen4-35b-a3b"];
   // Race every model in parallel; first valid preview wins (credits are
@@ -581,7 +1040,7 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
       const r = await fetch(ENDPOINT, {
         method: "POST", signal: controllers[i].signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${key.trim()}` },
-        body: JSON.stringify({ model, instructions, input, temperature: 0.7, max_output_tokens: aiImagesAsked ? 3800 : 2400, store: false }),
+        body: JSON.stringify({ model, instructions, input, temperature: 0.7, max_output_tokens: aiImagesAsked ? 6500 : 5200, store: false }),
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(body?.error?.message || `HTTP ${r.status}`);
@@ -591,14 +1050,22 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
       const visible = html
         .replace(/<style[\s\S]*?<\/style>/gi, " ")
         .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      if (!/<body[\s>]/i.test(html) || visible.length <= 50 || html.length < 400)
+      if (!/<body[\s>]/i.test(html) || visible.length <= 50 || html.length < 250)
         throw new Error(`${model}: invalid preview`);
       // Deterministic guarantees on the winning design: the actual
       // logo in the header, and every named colour visibly present.
       const svgQ = aiImagesAsked ? svgQuality(html) : null;
+      html = _humanizeVisible(html);
       html = embedImages(html, logos, products);
+      // Completeness is scored BEFORE repair/colour-bar so the race
+      // prefers a genuinely complete design; repair then guarantees
+      // the returned page has every nav label/section/CTA/form.
+      const report = previewCompleteness(html, checklist, named);
+      const repaired = _repairPreview(html, checklist, named, report);
+      html = repaired.html;
       const ensured = ensureColours(html, named);
       html = ensured.html;
+      const finalReport = previewCompleteness(html, checklist, named);
       const usage = body.usage || {};
       return { html, meta: {
         model: body.model || model,
@@ -618,16 +1085,30 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
         aiImagesAsked, aiSvgIllustrations: (html.match(/<svg[\s>]/gi) || []).length,
         svgBold: svgQ ? svgQ.good : null,
         svgWeakFallback: Boolean(svgQ && svgQ.good < 2),
-      }, _svgGood: svgQ ? svgQ.good : 99 };
+        completeness: {
+          score: Math.round(finalReport.score * 1000) / 1000,
+          present: finalReport.present, total: finalReport.total,
+          missing: finalReport.missing.map((m) => m.kind + ": " + m.label),
+          repaired: repaired.repaired,
+          modelScore: Math.round(report.score * 1000) / 1000,
+          modelMissing: report.missing.map((m) => m.kind + ": " + m.label),
+        },
+      }, _svgGood: svgQ ? svgQ.good : 99,
+      _complete: report.complete,
+      _score: report.score * 100 + Math.min(10, (svgQ ? svgQ.good : 2) * 2) };
     } finally { clearTimeout(timer); }
   };
-  // v71 race: first BOLD preview wins at once. A weak-art preview is
-  // kept as best-available and given a 12s grace window for a bolder
-  // model to beat it; after that (or when all settle) the best weak
-  // preview is returned instead of failing. Only a race with NO valid
-  // preview at all returns 502.
+  // Best-available race: a COMPLETE preview (nav/sections/CTA/form/
+  // colours, not truncated) with bold SVG art (when asked) wins at
+  // once. An incomplete or weak-art candidate is held as
+  // best-available for a grace window (12s, capped inside the 52s
+  // server budget) for a better model to beat it, then the best is
+  // returned — repaired — instead of failing. Weak art / repaired
+  // incompleteness never fails the preview; 502 only when no model
+  // returns a valid preview at all.
+  const raceStarted = Date.now();
   const settled = await new Promise((resolve) => {
-    let pending = models.length, bestWeak = null, grace = null, done = false;
+    let pending = models.length, best = null, grace = null, done = false;
     const errors = [];
     const finish = (winner) => {
       if (done) return; done = true;
@@ -637,18 +1118,23 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
     };
     models.forEach((model, i) => {
       attempt(model, i).then((cand) => {
-        if (!aiImagesAsked || cand._svgGood >= 2) return finish(cand);
-        if (!bestWeak || cand._svgGood > bestWeak._svgGood) bestWeak = cand;
-        if (!grace) grace = setTimeout(() => finish(bestWeak), 12000);
-        if (--pending === 0) finish(bestWeak);
+        const boldEnough = !aiImagesAsked || cand._svgGood >= 2;
+        if (cand._complete && boldEnough) return finish(cand);
+        if (!best || cand._score > best._score) best = cand;
+        if (!grace) {
+          const wait = Math.max(0, Math.min(12000,
+            raceStarted + 52000 - Date.now()));
+          grace = setTimeout(() => finish(best), wait);
+        }
+        if (--pending === 0) finish(best);
       }).catch((e) => {
         errors.push(String(e?.message || e));
-        if (--pending === 0) finish(bestWeak);
+        if (--pending === 0) finish(best);
       });
     });
   });
   if (settled.winner) {
-    const { _svgGood, ...winner } = settled.winner;
+    const { _svgGood, _complete, _score, ...winner } = settled.winner;
     return res.status(200).json(winner);
   }
   return res.status(502).json({ error: "AI preview failed",

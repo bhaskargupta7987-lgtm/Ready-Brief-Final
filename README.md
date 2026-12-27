@@ -335,3 +335,67 @@ Build `20261227-flow-v75`. Fixes from the live v74 check:
   essential honest labels (checksum-not-identity, gate, device-only
   saving) kept short. Compact first screen, white/light default,
   record-hidden, reload-empty and all v74 features preserved.
+
+## v76 — fresh-debrief scoping, colours/gate proof, two clears (not pushed yet)
+Build `20261227-clear-v76`. Fixes from the live v75 check + DEVU's clear rules:
+- **Fresh debrief scopes approval/baseline immediately**: text in the
+  box that differs from the debriefed brief is the current brief for
+  approval/scope from the moment it is loaded/typed/debriefed — a
+  previous brief's sign-off (e.g. Priya / Audit Bakery) renders only
+  as separated history under "No approval for this brief yet", the
+  scope check stays disabled with no stale baseline, and no baseline
+  or approval link can be fabricated for the pending brief out of
+  the old verdict. Re-scope runs at debrief start, sample/load,
+  verdict applied, debrief done, reopen and clear (plus next frame).
+- **Colours/style proven, no invented olive, one gate state**:
+  guarded colour scan only (business-name words never count) for
+  confirmed colour items, clean prompt, criteria and preview
+  payload; AI "Colour mentioned: olive" from "Olive Table" is
+  dropped/rewritten. Colours/style criteria re-prove at render on
+  fresh/reopen/rescan paths (green, cream · clean editorial), label
+  synonyms (visual/look/feel/palette…) count, and a missing
+  colours/style row is appended when the brief proves it. Clarity
+  is computed fresh in the gate header/export/handoff, so 94/100
+  reads "Unlocked by clarity — client approval still pending" on
+  every render path, never DRAFT.
+- **Prompt auto-clears on open/reload**: early inline clear before
+  the workspace paints, then a guarded timer ladder
+  (0/50/200/600/1500/3000 ms) + pageshow/load/bfcache clears that
+  only stop once the user actually types or loads a prompt on
+  purpose (sample/share/#approved=/voice). A Start click no longer
+  blocks the clear. Saved briefs/previews + theme survive; approval
+  history is never shown as current.
+- **Two clears**: "Clear (prompt only)" sits left of the main
+  "Clear" and clears only the prompt box + hidden voice transcript
+  (live dictation stops; attachments/references/verdict/preview/
+  answers/approval/scope stay). Main "Clear" clears EVERYTHING in
+  the session — prompt, client name, attachments, references,
+  voice/hidden transcript/player, verdict, preview/edit, answers,
+  approval link/import, scope input/result, WhatsApp/intake text,
+  saved-briefs search — cancelling running work, with no Undo
+  (partial restore would resurrect an inconsistent half-session).
+  Only the Saved briefs library and theme stay, stated in the toast.
+
+## v77 — final-round cards filled (not pushed yet)
+Build `20261227-cards-v77`. Includes all v76. The three final-round
+feature cards no longer look empty: each middle column now carries a
+concise 3-step mini-flow (numbered pills with arrows) plus three
+small chips, balancing the mock on the right — approval: Send link →
+Client answers → Return = sign-off (No signup · Checksum-verified ·
+WhatsApp share); intake: Paste chat → Speak = live words → Record =
+hidden (.txt import · Voice file alone · Hinglish/Hindi); scope:
+Approved baseline → Paste change → NEW flagged (Same/New/
+Contradiction · Clarity re-opens · Ask first). No new claims, text
+stays short, mobile wraps without horizontal scroll.
+
+
+## v78 — second moving ticker restored (not pushed yet)
+Build `20261227-ticker-v78`. Includes all v77. The second moving
+ticker strip under the gradient strip (removed while compacting
+the first screen in v74) is back: transparent, ink text, pink
+stars, reverse direction, slight opposing tilt, same words
+(Missing · Unclear · Confirmed · Preview from confirmed only ·
+Ask first · Never assume · Build gate 70 · Clarity /100). Both
+strips are slim and hero/flow spacing gives back their height, so
+all inputs still fit the first screen on desktop and phone; only
+many attachments push the page down. Reduced-motion stops both.

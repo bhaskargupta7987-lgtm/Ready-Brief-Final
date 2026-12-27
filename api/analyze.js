@@ -696,6 +696,15 @@ function validate(brief, originalText) {
     if (!colourByName.has(d.name)) colourByName.set(d.name, d);
   brief.design.colours = [...colourByName.values()];
   if (brief.design.style) brief.design.style = humanizeKeyText(brief.design.style);
+  // v76: a style phrase in the client's own words ("clean editorial
+  // restaurant sites") is proven style even if the model paraphrased
+  // or dropped it — colours/style criteria must not read MISSING.
+  const stylePhrase = (String(originalText).toLowerCase()
+    .match(/\b(clean editorial|editorial|minimalist|minimal|premium|luxury|elegant|playful|bold|corporate|aesthetic|magazine|retro|vintage|pastel|earthy|rustic|industrial)\b/) || [])[1];
+  if (stylePhrase && !brief.design.style) {
+    brief.design.style = stylePhrase;
+    brief.design.evidence = stylePhrase;
+  }
 
   // Features: explicit mentions merge in; a deterministic rejection
   // overrides a model "confirmed" and vice versa (with a warning).
@@ -773,9 +782,12 @@ function validate(brief, originalText) {
     audience: brief.audience?.evidence || "",
     pages: brief.pages.map((x) => x.name).join(", "),
     features: brief.features.find((f) => f.status === "confirmed")?.evidence || "",
-    colours: brief.design.colours.map((x) => x.name).join(", "),
-    colors: brief.design.colours.map((x) => x.name).join(", "),
-    style: brief.design.colours.map((x) => x.name).join(", ") ||
+    colours: [brief.design.colours.map((x) => x.name).join(", "),
+              brief.design.style || ""].filter(Boolean).join(" \u00b7 "),
+    colors: [brief.design.colours.map((x) => x.name).join(", "),
+             brief.design.style || ""].filter(Boolean).join(" \u00b7 "),
+    style: [brief.design.colours.map((x) => x.name).join(", "),
+            brief.design.style || ""].filter(Boolean).join(" \u00b7 ") ||
       brief.design.evidence || "",
     deadline: brief.deadline.evidence || brief.deadline.value || "",
     budget: brief.budget.evidence || brief.budget.value || "",
@@ -789,7 +801,10 @@ function validate(brief, originalText) {
     let stated = Boolean(c.stated && evidenceOk(c.evidence));
     let evidence = stated ? c.evidence : "";
     if (!stated) {
-      const key = Object.keys(proven).find((k) => label.toLowerCase().includes(k));
+      const lowLabel = label.toLowerCase();
+      const key = /colou?r|palette|theme|style|design|visual|look|feel|aesthetic|appearance|branding|identity/.test(lowLabel)
+        ? (proven.colours || proven.style ? "style" : null)
+        : Object.keys(proven).find((k) => lowLabel.includes(k));
       if (key && proven[key]) {
         stated = true;
         // v75: proven criteria carry real evidence (green, cream),
@@ -799,6 +814,12 @@ function validate(brief, originalText) {
     }
     return { criterion: label, stated, evidence: stated ? evidence : "" };
   }).filter((c) => c.criterion);
+  if (proven.colours &&
+      !brief.validPromptCriteria.some((c) =>
+        /colou?r|palette|theme|style|design|visual|look|feel|aesthetic|appearance|branding|identity/i
+          .test(c.criterion)))
+    brief.validPromptCriteria.push({ criterion: "Colours / style",
+      stated: true, evidence: provenEvidence.style });
   if (!brief.validPromptCriteria.length) {
     const rows = [
       ["Business / type", proven.business, brief.business.evidence || ""],
@@ -825,7 +846,8 @@ function validate(brief, originalText) {
     if (/page/.test(f)) return brief.pages.length > 0;
     if (/deadline|date|launch/.test(f)) return Boolean(brief.deadline.value);
     if (/budget|cost|price range/.test(f)) return Boolean(brief.budget.value);
-    if (/colou?r|style|design/.test(f)) return brief.design.colours.length > 0;
+    if (/colou?r|palette|theme|style|design|visual|look|feel|aesthetic|appearance|branding|identity/.test(f))
+      return brief.design.colours.length > 0 || Boolean(brief.design.style);
     if (/logo/.test(f)) return proven.logo;
     if (/audience|who/.test(f)) return proven.audience;
     if (/type|business/.test(f)) return Boolean(brief.business.type);

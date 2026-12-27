@@ -2714,3 +2714,71 @@ html{overflow-x:visible}
 body.client-approval-mode main.wrap{display:block}
 @media(max-width:1023px){section[id],.ask[id]{scroll-margin-top:122px}}
 @media(min-width:1024px){section[id],.ask[id]{scroll-margin-top:84px}}
+
+/* v76: Clear (prompt only) sits left of the main Clear (everything).
+   Compact so the first screen stays one screen on phone too. */
+#clearPromptBtn{border:1px solid var(--line);text-decoration:none;padding:.55rem 1rem;white-space:nowrap}
+#clearPromptBtn:hover{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scan-row #clearPromptBtn{font-size:.92rem}
+@media(max-width:640px){
+  .scan-row{gap:5px}
+  .hero .scan-row button#clearPromptBtn{padding:.35rem .6rem;font-size:.86rem}
+  .hero .scan-row button#clearBtn{padding:.35rem .7rem}
+}
+
+/* v77: final-round cards filled — mini flow + chips balance the mock,
+   no more empty middle. Concise: diagram carries it, text stays short. */
+.next-copy{display:grid;align-content:center;gap:0}
+.next-flow{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  margin:18px 0 0;padding:0}
+.next-flow li{display:flex;align-items:center;gap:8px;background:var(--bg);
+  border:1px solid var(--line);border-radius:999px;padding:7px 13px 7px 7px;
+  font:600 .86rem "Space Grotesk",sans-serif;color:var(--ink);white-space:nowrap}
+.next-flow li b{width:24px;height:24px;border-radius:50%;background:var(--grad);
+  color:#fff;display:grid;place-items:center;font-size:.78rem;flex:none}
+.next-flow li+li{position:relative;margin-left:16px}
+.next-flow li+li::before{content:"→";position:absolute;left:-19px;top:50%;
+  transform:translateY(-50%);color:var(--pink);font-weight:800}
+.next-chips{list-style:none;display:flex;flex-wrap:wrap;gap:7px;margin:12px 0 0;padding:0}
+.next-chips li{border:1px dashed color-mix(in srgb,var(--violet) 45%,var(--line));
+  border-radius:999px;padding:4px 11px;font:600 .76rem "Space Grotesk",sans-serif;
+  color:var(--muted);background:color-mix(in srgb,var(--violet) 6%,transparent)}
+@media(max-width:560px){
+  .next-flow{gap:6px;margin-top:14px}
+  .next-flow li{font-size:.8rem;padding:6px 11px 6px 6px}
+  .next-flow li+li{margin-left:13px}
+  .next-flow li+li::before{left:-16px}
+}
+
+
+/* v78: restore the second moving ticker (removed while compacting
+   in v74 — owner liked the pair). Both strips stay slim and the
+   hero/flow spacing gives back their height, so every input still
+   fits the first screen; only many attachments push the page down.
+   Strip 1 moves left on the gradient, strip 2 moves right on
+   transparent with pink stars, slight opposing tilt as before. */
+.ticker{display:block;margin-inline:4px;transform:rotate(-.35deg)}
+.ticker.t2{display:block!important;margin-top:2px;background:transparent;
+  color:var(--ink);border-bottom:1px solid var(--line);
+  transform:rotate(.3deg)}
+.ticker.t2 .ticker-track{animation-direction:reverse;animation-duration:34s}
+.ticker.t2 .ticker-track i{color:var(--pink)}
+.ticker-track{padding:4px 14px;font-size:.7rem;line-height:1.25}
+.hero{padding-top:8px}
+@media(max-width:1023px){
+  .ticker{display:block}
+  .ticker-track{padding:3px 12px;font-size:.62rem;gap:18px}
+  .flow-rail{margin-top:6px}
+  .hero{padding-top:8px}
+}
+@media(max-width:640px){
+  .ticker-track{padding:2.5px 10px;font-size:.58rem;gap:15px;line-height:1.15}
+  .nav-in{min-height:40px}
+  .hero{padding-top:5px}
+  .hero-head{margin-bottom:4px}
+  .scanner{padding:9px;gap:7px}
+  .scanner textarea#brief{min-height:52px;height:52px}
+}
+@media (prefers-reduced-motion:reduce){
+  .ticker-track{animation:none}
+}

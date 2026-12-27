@@ -780,6 +780,21 @@ function hiddenTranscriptText(){
     return (typeof fn === "function") ? String(fn() || "").trim() : "";
   }catch(e){ return ""; }
 }
+function refreshApprovalScopeSoon(reason){
+  /* v76: re-scope approval/baseline IMMEDIATELY when the brief
+     identity changes (debrief start, sample load, fresh verdict,
+     reopen, clear) — and once more on the next frame, so no render
+     path can leave a previous brief's approval showing as current
+     (live v75: Priya/Audit Bakery stayed current after the Olive
+     Table debrief until reload+Reopen). */
+  function go(){
+    if (typeof window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__ === "function")
+      try{ window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__(reason); }catch(e){}
+  }
+  go();
+  if (window.requestAnimationFrame) requestAnimationFrame(go);
+  setTimeout(go, 0);
+}
 function clearHiddenTranscript(reason){
   try{
     var fn = window.__BRIEFREADY_CLEAR_HIDDEN_TRANSCRIPT__;
@@ -830,8 +845,7 @@ function renderGate(){
     : text.length.toLocaleString() + " / " +
       MAX_BRIEF_CHARS.toLocaleString() + " characters · " + res.stats.words + " words";
   var clearBtnEl = $("clearBtn");
-  if (clearBtnEl) clearBtnEl.textContent =
-    state.analyzed ? "New brief / Clear" : "Clear";
+  if (clearBtnEl) clearBtnEl.textContent = "Clear";
   var short = {length:"Length", words:"Words", meaningful:"Meaning", recognized:"Recognised"};
   $("gateRows").innerHTML = res.gates.map(function(g){
     var pct = Math.min(100, Math.round(g.value / g.target * 100));
@@ -937,6 +951,7 @@ function resetAnalysisToEmpty(keepError){
   $("analyzeBtn").textContent = "Debrief with AI →";
   renderCats();
   renderPreview(true);
+  refreshApprovalScopeSoon("reset");
 }
 
 /* ============ 2. Demo prompts ============ */
@@ -973,7 +988,9 @@ function renderDemos(){
       clearHiddenTranscript("sample");
       var briefBox = $("brief");
       briefBox.value = d.prompt;
+      window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
       renderGate();
+      refreshApprovalScopeSoon("sample");
       if (typeof scheduleSaveDraft === "function") scheduleSaveDraft();
       var hint = $("debriefHint");
       if (hint) hint.textContent =
@@ -1314,13 +1331,24 @@ function computeClarity(ignoreTicks){
     score = BUILD_GATE - 1;
   return score;
 }
+function freshClarity(){
+  /* v76: clarity is derived from the verdict on screen, never a
+     stale cached number. Any render path (fresh debrief, reopen,
+     rescan, redesign) that runs before updateScore still sees the
+     real score — 94/100 can never print as DRAFT. */
+  if (!state.analyzed) return state.clarity;
+  var c = computeClarity();
+  if (c !== null) state.clarity = c;
+  return state.clarity;
+}
 function exportUnlocked(){
-  return state.approved || (state.clarity !== null && state.clarity >= BUILD_GATE);
+  var score = freshClarity();
+  return state.approved || (score !== null && score >= BUILD_GATE);
 }
 /* v75: ONE gate state everywhere (clean prompt, export bar, handoff).
    >=70 without approval is UNLOCKED, never "DRAFT — no build". */
 function gateHeaderLine(){
-  var score = state.clarity;
+  var score = freshClarity();
   if (state.approved) return "\u2713 Client approved \u2014 ready to build.";
   if (score !== null && score >= BUILD_GATE)
     return "\u2713 Unlocked by clarity (" + score + "/100 clears the " +
@@ -1824,6 +1852,87 @@ function parseColours(text){
     found.push({name:hx, hex:hx, at:m.index});
   }
   return found.sort(function(a,b){ return a.at - b.at; });
+}
+
+/* v76 colours/style proof: ONE guarded source for every render path
+   (fresh debrief, reopen, rescan). Colours come only from the
+   guarded scan of the client's words + answers — a colour word in
+   the business name ("Olive Table") is never a palette colour, and
+   an AI "Colour mentioned: olive" item is dropped/rewritten. Style
+   phrases the client actually wrote ("clean editorial") count as
+   proof even when the model paraphrased its evidence quote. */
+var STYLE_PHRASES = ["clean editorial","editorial","minimal","minimalist",
+  "clean","simple","modern","premium","luxury","elegant","playful","bold",
+  "dark","bright","corporate","professional","aesthetic","classy","fancy",
+  "magazine","retro","vintage","futuristic","neon","pastel","earthy",
+  "warm","cosy","cozy","rustic","industrial","flat design","glassmorphism"];
+function stylePhrasesIn(text){
+  var low = " " + String(text || "").toLowerCase() + " ", out = [];
+  STYLE_PHRASES.forEach(function(ph){
+    if (low.indexOf(" " + ph + " ") !== -1 ||
+        low.indexOf(" " + ph + ",") !== -1 ||
+        low.indexOf(" " + ph + ".") !== -1){
+      /* "clean editorial" already covers bare clean/editorial */
+      if (out.some(function(o){ return o.indexOf(ph) !== -1; })) return;
+      out = out.filter(function(o){ return ph.indexOf(o) === -1; });
+      out.push(ph);
+    }
+  });
+  return out.slice(0, 3);
+}
+function answersTextAll(){
+  var parts = [];
+  qualityAnswerRecords(state.answerRecords || []).forEach(function(r){
+    if (r && r.answer) parts.push(r.answer);
+  });
+  Object.keys(state.answers || {}).forEach(function(k){
+    if (state.answers[k] && parts.indexOf(state.answers[k]) === -1)
+      parts.push(state.answers[k]);
+  });
+  return parts.join(" ");
+}
+function guardedColours(){
+  var src = String(state.originalBriefText || state.briefText || "") +
+    " " + answersTextAll();
+  return parseColours(src);
+}
+function colourStyleProof(){
+  var cols = guardedColours().map(function(c){ return c.name; });
+  var styleItem = (state.items.confirmed || []).filter(function(i){
+    return /^Style mentioned:/i.test(i.text || "");
+  })[0];
+  var styles = stylePhrasesIn(
+    String(state.originalBriefText || state.briefText || "") + " " +
+    answersTextAll());
+  if (styleItem){
+    var sv = styleItem.text.replace(/^Style mentioned:\s*/i, "").trim();
+    if (sv && styles.indexOf(sv.toLowerCase()) === -1) styles.unshift(sv);
+  }
+  var bits = [];
+  if (cols.length) bits.push(cols.join(", "));
+  if (styles.length) bits.push(styles.slice(0, 2).join(" · "));
+  return bits.join(" · ");
+}
+function isColourStyleLabel(label){
+  return /colou?r|palette|theme|style|design|visual|look|feel|aesthetic|appearance|branding|brand identity|identity/i
+    .test(String(label || ""));
+}
+/* Drop/rewrite confirmed colour claims the guarded scan cannot
+   prove ("Colour mentioned: olive" from Olive Table). A claim that
+   mixes real + invented colours is rewritten to the real list. */
+function sanitizeColourItems(items){
+  var real = guardedColours().map(function(c){ return c.name; });
+  return (items || []).filter(function(it){
+    if (!it || it.rejected) return true;
+    var m = /^(?:colours?|colors?)\s+mentioned:\s*(.+)$/i.exec(it.text || "");
+    if (!m) return true;
+    var claimed = m[1].toLowerCase().split(/,| and | aur |&/)
+      .map(function(x){ return x.trim(); }).filter(Boolean);
+    var kept = claimed.filter(function(c){ return real.indexOf(c) !== -1; });
+    if (!kept.length) return false;
+    it.text = "Colour mentioned: " + kept.join(", ");
+    return true;
+  });
 }
 function hslHex(h, s, l){
   h = ((h % 360) + 360) % 360 / 360;
@@ -2636,14 +2745,14 @@ function reopenSavedBrief(entry, opts){
     "Saved verdict reopened — no new AI call. Clarity, answers" +
     (state.approved ? " and client approval" : "") +
     " restored from Saved briefs on this device.";
+  state.items.confirmed = sanitizeColourItems(state.items.confirmed);
   renderXray();
   renderCats();
   renderSuggestions();
   refreshCorrected();
   renderGate();
   renderPreview(true);
-  if (typeof window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__ === "function")
-    window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__("reopen");
+  refreshApprovalScopeSoon("reopen");
   if (!opts.quiet){
     var verdict = $("verdict");
     if (verdict && verdict.scrollIntoView)
@@ -2853,9 +2962,11 @@ function renderSavedBriefs(entriesOpt){
         if (state.analyzed) resetAnalysisToEmpty();
         clearHiddenTranscript("load-saved-prompt");
         $("brief").value = e.prompt;
+        window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
         state.clientName = e.clientName || "";
         var cn = $("clientName"); if (cn) cn.value = state.clientName;
         renderGate();
+        refreshApprovalScopeSoon("load-saved-prompt");
         var scan = $("scan");
         if (scan && scan.scrollIntoView)
           scan.scrollIntoView({behavior:"smooth", block:"start"});
@@ -3406,7 +3517,21 @@ function renderCriteria(){
     renderFocus(); return;
   }
   if (state.aiCriteria && state.aiCriteria.length){
-    var aiRows = state.aiCriteria;
+    /* v76: re-prove colours/style from the brief/confirmed facts at
+       render time — fresh, reopen and rescan all agree, and a row
+       the model marked missing still passes on green+cream +
+       clean editorial evidence. */
+    var proofNow = colourStyleProof();
+    var aiRows = state.aiCriteria.map(function(r){
+      if (proofNow && isColourStyleLabel(r.label))
+        return {status:"pass", label:r.label,
+                evidence:"\u201c" + proofNow + "\u201d"};
+      return r;
+    });
+    if (proofNow && !aiRows.some(function(r){
+          return isColourStyleLabel(r.label); }))
+      aiRows = aiRows.concat([{status:"pass", label:"Colours / style",
+        evidence:"\u201c" + proofNow + "\u201d"}]);
     var aiPass = aiRows.filter(function(r){ return r.status === "pass"; }).length;
     if (sum) sum.textContent = "AI checked: " + aiPass + " of " + aiRows.length +
       " criteria stated" +
@@ -4162,7 +4287,7 @@ function buildCorrected(arch, variant){
     " — architecture: " + layoutCompName(state.layoutComp || 0) +
     " — no saved template, a new design on every debrief. " +
     "How it should look is spelled out in the design point-outs below; please confirm the direction.");
-  var promptColours = parseColours(state.briefText);
+  var promptColours = guardedColours();
   lines.push(promptColours.length
     ? "Colours (named by the client — use ONLY these, plus their tints/shades): " +
       promptColours.map(function(c){ return c.name; }).join(", ") +
@@ -4173,7 +4298,9 @@ function buildCorrected(arch, variant){
   lines.push("");
   lines.push("Confirmed requirements (client actually said these):");
   if (state.items.confirmed.length)
-    state.items.confirmed.filter(function(i){ return !i.rejected; }).forEach(function(i){ lines.push("- " + i.text.replace(/^Include: /,"")); });
+    sanitizeColourItems(state.items.confirmed.slice())
+      .filter(function(i){ return !i.rejected; })
+      .forEach(function(i){ lines.push("- " + i.text.replace(/^Include: /,"")); });
   else lines.push("- (nothing confirmed yet)");
   if ((state.focusPoints || []).length){
     lines.push("");
@@ -4319,7 +4446,7 @@ $("copyMd").addEventListener("click", function(){
    are LOCKED — no download at all: no clarity, no build. Nothing is
    uploaded or stored to make it. */
 function handoffStatus(){
-  var score = state.clarity;
+  var score = freshClarity();
   if (!state.analyzed)
     return {ready:false, draft:true, label:"Not debriefed yet"};
   if (state.approved)
@@ -7306,13 +7433,29 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
   if (b.audience && b.audience.who && evidenceValid(b.audience.evidence, text))
     add(confirmed, "Audience: " + b.audience.who, "“" + b.audience.evidence + "”", {key:"audience"});
   var design = b.design || {};
+  /* v76: an AI colour counts ONLY if the guarded scan finds it as a
+     colour choice — evidenceValid("olive", "Olive Table…") is true
+     for the name, and that invented olive reached the clean prompt. */
+  var guardedNames = parseColours(text + " " + answersTextAll())
+    .map(function(c){ return c.name; });
+  guardedNames.forEach(function(name){
+    add(confirmed, "Colour mentioned: " + name,
+      text.toLowerCase().indexOf(name) !== -1
+        ? quoteAround(text, name) : "\u201cclient answer\u201d");
+  });
   (Array.isArray(design.colours) ? design.colours : []).forEach(function(c){
-    var name = String((c && c.name) || "").trim();
-    if (name && evidenceValid(name, text))
+    var name = String((c && c.name) || "").trim().toLowerCase();
+    if (name && guardedNames.indexOf(name) !== -1)
       add(confirmed, "Colour mentioned: " + name, quoteAround(text, name));
   });
   if (design.style && evidenceValid(design.evidence, text))
     add(confirmed, "Style mentioned: " + design.style, "“" + design.evidence + "”", {key:"style"});
+  else {
+    var stylePhrase = stylePhrasesIn(text)[0];
+    if (stylePhrase)
+      add(confirmed, "Style mentioned: " + stylePhrase,
+        quoteAround(text, stylePhrase), {key:"style"});
+  }
 
   var fps = (Array.isArray(b.focusPoints || b.focus_points) ? (b.focusPoints || b.focus_points) : [])
     .map(deepItem).filter(Boolean).filter(function(i){ return i.text && quoted(i); })
@@ -7348,11 +7491,19 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
      shown MISSING). Evidence is re-derived from the client's words. */
   function criteriaProof(label){
     var l = label.toLowerCase();
-    if (/colou?r|style|design/.test(l)){
-      var cols = parseColours(text);
-      if (cols.length) return cols.map(function(x){ return x.name; }).join(", ");
+    if (isColourStyleLabel(l)){
+      var cols = parseColours(text + " " + answersTextAll())
+        .map(function(x){ return x.name; });
+      var styles = stylePhrasesIn(text + " " + answersTextAll());
       var st = confirmed.filter(function(i){ return /^Style mentioned:/.test(i.text); })[0];
-      return st ? st.text.replace(/^Style mentioned:\s*/, "") : "";
+      if (st){
+        var sv = st.text.replace(/^Style mentioned:\s*/, "").trim();
+        if (sv && styles.indexOf(sv.toLowerCase()) === -1) styles.unshift(sv);
+      }
+      var bits = [];
+      if (cols.length) bits.push(cols.join(", "));
+      if (styles.length) bits.push(styles.slice(0, 2).join(" \u00b7 "));
+      return bits.join(" \u00b7 ");
     }
     if (/page/.test(l)) return state.known.pages || "";
     if (/deadline|date/.test(l)) return state.known.date || "";
@@ -7377,6 +7528,10 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
     return {status: stated ? "pass" : "missing", label:label,
             evidence: stated ? "“" + ev + "”" : "Not stated — becomes an Ask question."};
   }).filter(Boolean);
+  var csProof = criteriaProof("Colours / style");
+  if (csProof && !crit.some(function(r){ return isColourStyleLabel(r.label); }))
+    crit.push({status:"pass", label:"Colours / style",
+               evidence:"\u201c" + csProof + "\u201d"});
   if (crit.length) state.aiCriteria = crit;
 
   [unclear, missing].forEach(function(list){
@@ -7386,6 +7541,7 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
         it.q = "By what exact date do you need this live? Urgency words tell us it is urgent, not when.";
     });
   });
+  confirmed = sanitizeColourItems(confirmed);
   state.items = {confirmed:confirmed, unclear:unclear, missing:missing};
   $("detectNote").textContent = "Run #" + runNo + " · " +
     (state.detectedArch || "type not named — pick above") +
@@ -7413,6 +7569,7 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
   }
   var av = currentArchVar(); buildCorrected(av.arch, av.variant);
   renderPreview(true);
+  refreshApprovalScopeSoon(isRescan ? "rescan" : "debrief-applied");
   $("verdict").scrollIntoView({behavior:"smooth", block:"start"});
   return layout;
 }
@@ -7646,6 +7803,8 @@ function analyzeWithLoading(opts){
     return;
   }
   analyseInFlight = true;
+  window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
+  if (!opts.isRescan) refreshApprovalScopeSoon("debrief-start");
   $("analyzeBtn").disabled = true;
   var runId = ++analyseRunId;
   hideAnalysing(); /* clear any stale analysing screen */
@@ -7874,6 +8033,7 @@ function startAiDebrief(text, runId, opts){
          rescan the box was already empty and stays empty. */
       clearPromptBoxAfterDebrief(opts.isRescan
         ? (state.originalBriefText || text) : text);
+      refreshApprovalScopeSoon("debrief-done");
       /* Preview gate: gibberish / no confirmed facts => no preview
          call at all; the popup (requestAiPreview) shows why. */
       var previewBlocked = previewBlockReason();
@@ -7937,28 +8097,59 @@ function onManualOverride(){
 $("archSel").addEventListener("change", onManualOverride);
 $("varSel").addEventListener("change", onManualOverride);
 $("analyzeBtn").addEventListener("click", analyzeWithLoading);
-function clearBriefWithUndo(){
-  /* Clear during a run cancels it: resetAnalysisToEmpty aborts the
-     in-flight request and invalidates the run, so no stale debrief
-     lands after the clear. Undo restores the text only. */
-  var cleared = $("brief").value.trim() ? $("brief").value
-    : (hiddenTranscriptText() ||
-       (state.analyzed ? (state.originalBriefText || state.briefText || "") : ""));
-  var clearedName = state.clientName ||
-    (($("clientName") || {}).value || "");
-  $("brief").value = ""; state.clientName = "";
-  clearHiddenTranscript("clear");
-  var cnClear = $("clientName"); if (cnClear) cnClear.value = "";
-  resetAnalysisToEmpty(); renderGate(); $("brief").focus();
-  if (typeof clearDraft === "function") clearDraft();
-  if (cleared.trim()) toastUndo("Cleared.", function(){
-    $("brief").value = cleared; state.clientName = clearedName;
-    var cnUndo = $("clientName"); if (cnUndo) cnUndo.value = clearedName;
-    renderGate(); $("brief").focus();
-    if (typeof scheduleSaveDraft === "function") scheduleSaveDraft();
-  });
+/* v76 two clears, side by side:
+   - "Clear (prompt only)" (left): ONLY the prompt box + any hidden
+     voice transcript. Attachments, references, client name, voice
+     file/player, verdict, preview, answers, approval and scope all
+     stay exactly as they are. Live Speak dictation is stopped so
+     the clear sticks.
+   - "Clear" (main): EVERYTHING in this session — prompt, client
+     name, attachments, references, voice/hidden transcript/player,
+     verdict, preview/edit box, answers, approval link/import,
+     scope input/result, WhatsApp/intake text and the saved-briefs
+     search. Running debrief/preview/voice work is cancelled. Only
+     the Saved briefs library and the theme stay (device history /
+     preference, stated in the toast). No Undo: a partial restore
+     would resurrect an inconsistent half-session. */
+function clearPromptOnly(){
+  window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
+  if (typeof window.__BRIEFREADY_STOP_MIC__ === "function")
+    try{ window.__BRIEFREADY_STOP_MIC__(); }catch(e){}
+  var hadBox = !!($("brief") && $("brief").value.trim());
+  var hadHidden = !!hiddenTranscriptText();
+  if ($("brief")) $("brief").value = "";
+  clearHiddenTranscript("prompt-only");
+  /* Emptying the box must not wipe a verdict on screen: the verdict
+     keeps its original brief internally. */
+  if (state.analyzed) state.promptClearedAfterDebrief = true;
+  if (typeof hideNewEntryPopup === "function") hideNewEntryPopup(true);
+  renderGate();
+  refreshApprovalScopeSoon("prompt-only-clear");
+  toast(hadBox || hadHidden
+    ? "Prompt cleared — everything else kept."
+    : "Prompt box is already empty — everything else kept.");
+  if ($("brief")) $("brief").focus();
 }
-$("clearBtn").addEventListener("click", clearBriefWithUndo);
+function clearEverything(){
+  window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
+  /* final-features owns voice/mic/recorder + approval/scope/intake
+     session state; clearSessionEntriesOnLoad owns the rest. Both
+     cancel in-flight runs so nothing lands after the clear. */
+  if (typeof window.__BRIEFREADY_CLEAR_SESSION__ === "function")
+    try{ window.__BRIEFREADY_CLEAR_SESSION__(); }catch(e){}
+  clearSessionEntriesOnLoad();
+  if (typeof renderAttachThumbs === "function") renderAttachThumbs();
+  if (typeof renderRefs === "function") renderRefs();
+  renderCats();
+  renderGate();
+  refreshApprovalScopeSoon("clear-all");
+  toast("Cleared everything — Saved briefs and theme kept.");
+  if ($("brief")) $("brief").focus();
+}
+$("clearBtn").addEventListener("click", clearEverything);
+var clearPromptBtnEl = $("clearPromptBtn");
+if (clearPromptBtnEl)
+  clearPromptBtnEl.addEventListener("click", clearPromptOnly);
 var analyseCancelBtn = $("analyseCancelBtn");
 if (analyseCancelBtn) analyseCancelBtn.addEventListener("click", function(){
   if (state.analyzed){
@@ -8032,7 +8223,7 @@ document.addEventListener("keydown", function(e){
     var dr = $("samplesTop"); if (dr) dr.scrollIntoView({behavior:"smooth",block:"center"});
     var first = document.querySelector(".sample-btn"); if (first) setTimeout(function(){ first.focus(); }, 350); }
   else if (e.key === "Escape" && document.activeElement === $("brief")){
-    clearBriefWithUndo();
+    clearPromptOnly();
   }
 });
 
@@ -8482,7 +8673,18 @@ function clearSessionEntriesOnLoad(){
   /* Saved-briefs search is a session entry too — clear + re-render
      the (kept) saved list unfiltered. */
   if ($("savedSearch")) $("savedSearch").value = "";
+  if (typeof savedSearchQuery !== "undefined") savedSearchQuery = "";
   if (typeof renderSavedBriefs === "function") renderSavedBriefs();
+  /* v76 main-Clear completeness: attachment/reference UI, applied
+     reference palette and session notes reset too (this function is
+     also the main Clear's engine, not only the reload clear). */
+  if (typeof previewPalette !== "undefined") previewPalette = null;
+  if (typeof renderAttachThumbs === "function") renderAttachThumbs();
+  if (typeof renderRefs === "function") renderRefs();
+  ["copyNote","qCopyNote","savedToolsNote"].forEach(function(id){
+    if ($(id)) $(id).textContent = "";
+  });
+  if ($("suggestionsBox")) $("suggestionsBox").hidden = true;
   document.body.classList.remove("has-debrief");
 }
 clearSessionEntriesOnLoad();
@@ -8495,26 +8697,67 @@ clearSessionEntriesOnLoad();
    user has already started typing/entering in this load. Saved
    briefs/previews, approval record/baseline and theme stay. The
    isolated #approve= client view is never wiped. */
+/* v76: "interacted" means the user actually entered something —
+   typing/pasting in an editable field, or loading a prompt on
+   purpose (sample/share/import/voice set __BRIEFREADY_BRIEF_TOUCHED__).
+   A Start-button click or theme change is NOT entry: before, any
+   pointerdown set the flag, so a judge who clicked Start before the
+   load event kept the browser-restored prompt. */
 var sessionInteracted = false;
-["pointerdown", "keydown", "input"].forEach(function(ev){
-  document.addEventListener(ev, function(){ sessionInteracted = true; },
-    {capture:true, passive:true});
-});
+function incomingBriefLoad(){
+  var h = window.location.hash || "", q = window.location.search || "";
+  return /^#approve=/.test(h) || /^#approved=/.test(h) ||
+    /[?&](text|title|url)=/.test(q) ||
+    !!window.__BRIEFREADY_INCOMING_BRIEF__;
+}
+function briefTouched(){
+  return !!window.__BRIEFREADY_BRIEF_TOUCHED__ || incomingBriefLoad();
+}
+document.addEventListener("input", function(e){
+  if (!e.isTrusted) return;
+  var t = e.target;
+  if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" ||
+            t.isContentEditable)){
+    sessionInteracted = true;
+    if (t.id === "brief") window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
+  }
+}, {capture:true, passive:true});
+document.addEventListener("paste", function(e){
+  if (e.isTrusted && e.target && e.target.id === "brief")
+    window.__BRIEFREADY_BRIEF_TOUCHED__ = true;
+}, {capture:true, passive:true});
 function forceClearRestoredEntries(reason){
   if (document.body.classList.contains("client-approval-mode")) return;
   /* A #approved= return link importing on this load must not be
      wiped by the initial pageshow/load clear racing its decode. */
-  if (reason !== "bfcache" && /^#approved=/.test(window.location.hash || ""))
-    return;
+  if (reason !== "bfcache" && incomingBriefLoad()) return;
   clearSessionEntriesOnLoad();
   if (typeof renderGate === "function") renderGate();
   if (typeof renderCats === "function") renderCats();
+  refreshApprovalScopeSoon("reload-" + reason);
 }
+/* Prompt-only guard, repeated: Chrome can restore the textarea
+   after DOMContentLoaded/pageshow. Keep clearing ONLY the prompt
+   (+ client name) on a short timer ladder until the user types or
+   loads a prompt on purpose — never wiping share/approve incoming
+   text or real typing. Saved briefs/previews + theme survive. */
+function forceClearRestoredPrompt(){
+  if (briefTouched()) return;
+  if (document.body.classList.contains("client-approval-mode")) return;
+  var b = $("brief"), cn = $("clientName"), changed = false;
+  if (b && b.value){ b.value = ""; changed = true; }
+  if (cn && cn.value){ cn.value = ""; state.clientName = ""; changed = true; }
+  if (changed && typeof renderGate === "function") renderGate();
+}
+[0, 50, 200, 600, 1500, 3000].forEach(function(ms){
+  setTimeout(forceClearRestoredPrompt, ms);
+});
 window.addEventListener("pageshow", function(e){
   if (e && e.persisted){
     /* bfcache restore = reload-like return: entries blank, cover
        first again, Saved briefs retained. */
     sessionInteracted = false;
+    window.__BRIEFREADY_BRIEF_TOUCHED__ = false;
     forceClearRestoredEntries("bfcache");
     if (!document.body.classList.contains("client-approval-mode") &&
         typeof window.__BRIEFREADY_SHOW_INTRO__ === "function"){
@@ -8525,10 +8768,13 @@ window.addEventListener("pageshow", function(e){
     return;
   }
   if (!sessionInteracted) forceClearRestoredEntries("pageshow");
+  forceClearRestoredPrompt();
 });
 window.addEventListener("load", function(){
   if (!sessionInteracted) forceClearRestoredEntries("load");
+  forceClearRestoredPrompt();
 });
+document.addEventListener("DOMContentLoaded", forceClearRestoredPrompt);
 
 /* ============ Init ============ */
 renderGate();

@@ -197,7 +197,24 @@
                   records || []);
     return (records || []).filter(function (r) { return qualityOk(r && r.answer); });
   }
+  function pendingNewBriefText() {
+    /* v76 fresh-debrief scoping: text in the box that differs from
+       the debriefed brief IS the current brief for approval/scope
+       purposes — immediately, before/during its debrief. Before,
+       currentBriefText preferred the old original, so a previous
+       brief's approval/baseline stayed "current" through the fresh
+       debrief path until reload+Reopen corrected it. */
+    var st = (typeof state !== "undefined") ? state : null;
+    var box = String(getValue("brief") || "").trim();
+    if (!box) return "";
+    var original = String((st && (st.originalBriefText || st.briefText)) || "").trim();
+    if (st && st.analyzed && original &&
+        normBriefText(box) === normBriefText(original)) return "";
+    return box;
+  }
   function currentBriefText() {
+    var pending = pendingNewBriefText();
+    if (pending) return pending;
     var st = (typeof state !== "undefined") ? state : null;
     return String((st && (st.originalBriefText || st.briefText)) ||
                   getValue("brief") || "").trim();
@@ -244,7 +261,8 @@
     var record = storeGet(RECORD_KEY);
     var baseline = storeGet(BASELINE_KEY);
     var st = (typeof state !== "undefined") ? state : null;
-    var hasCurrent = !!(st && st.analyzed && normBriefText(currentBriefText()));
+    var hasCurrent = !!normBriefText(currentBriefText()) &&
+      !!((st && st.analyzed) || pendingNewBriefText());
     var currentText = normBriefText(currentBriefText());
     return {
       record: record, baseline: baseline, hasCurrent: hasCurrent,
@@ -317,6 +335,8 @@
     brief.value = (mode === "append" && existing && existing !== clean)
       ? existing + "\n" + clean
       : clean;
+    root.__BRIEFREADY_BRIEF_TOUCHED__ = true;
+    root.__BRIEFREADY_INCOMING_BRIEF__ = true;
     fireBriefInput();
     return true;
   }
@@ -871,6 +891,14 @@
         "Debrief a brief first — then generate the client approval link.");
       return Promise.resolve(null);
     }
+    if (pendingNewBriefText()) {
+      sayError("That prompt has not been debriefed yet — debrief it " +
+               "first, then create its approval link. The verdict on " +
+               "screen belongs to the previous brief.");
+      setText("approvalNote2",
+        "Debrief the new prompt first — then generate its approval link.");
+      return Promise.resolve(null);
+    }
     var brief = currentBriefText();
     if (!brief) {
       sayError("The brief is empty — nothing for the client to approve.");
@@ -1241,7 +1269,8 @@
                    escHtml(a.answer) + "</b></li>";
           }).join("") + "</ul>"
         : "");
-    if (scope.recordForCurrent || scope.recordMatchesText) {
+    if (scope.recordForCurrent ||
+        (scope.recordMatchesText && /^pending/.test(record.status || ""))) {
       box.innerHTML = "<p><b>" + escHtml(statusText) + "</b></p>" + detail;
       return;
     }
@@ -1281,6 +1310,10 @@
           "No approval for this brief yet \u2014 create its client " +
           "approval link above. Any saved approval below belongs to " +
           "a different brief.");
+      else if (!scope.hasCurrent)
+        setText("approvalNote2",
+          "Debrief a brief first \u2014 then create its client " +
+          "approval link here.");
     }
     verifyLegacyHash();
     syncFinalGates();
@@ -1600,6 +1633,7 @@
         return;
       }
       brief.value = cleaned;
+      root.__BRIEFREADY_BRIEF_TOUCHED__ = true;
       fireBriefInput();
       setIntake("Brief cleaned ✓ — " + cleaned.length +
                 " characters left (timestamps/system/media removed).");
@@ -1658,7 +1692,8 @@
       }
       var live = (micBase + " " + micFinal + interim)
         .replace(/\s+/g, " ").trim();
-      if (brief) { brief.value = live; fireBriefInput(); }
+      if (brief) { brief.value = live;
+        root.__BRIEFREADY_BRIEF_TOUCHED__ = true; fireBriefInput(); }
       setIntake("Listening (" + recognition.lang + ")… " +
                 (interim ? "“" + interim.trim() + "”" : "speak now"));
     };
@@ -1927,6 +1962,41 @@ var msg = note || "Voice removed ✓";
     });
     setVoiceChip("");
   }
+  /* v76 main Clear: every final-features session entry goes —
+     voice file/player/hidden transcript, live mic, recording,
+     approval link + import text, scope input + result, intake
+     status. The stored approval record/baseline and Saved briefs
+     are device history: they stay, labelled history when they
+     belong to a different brief. */
+  function clearFinalSession() {
+    if (micWanted) stopMic();
+    if (recorder && recorder.state === "recording") {
+      recordDiscard = true;
+      safe(function () { recorder.stop(); });
+    }
+    stopRecordTimer();
+    setRecordUi(false);
+    clearVoiceSilent();
+    lastApprovalLink = "";
+    lastScopeResult = null;
+    ["approvalLinkOut", "importApprovalText", "scopeInput"]
+      .forEach(function (id) {
+        var n = el(id);
+        if (n && "value" in n) n.value = "";
+      });
+    var sr = el("scopeResult");
+    if (sr) sr.innerHTML = "";
+    var wa = el("waApprovalLink");
+    if (wa) { wa.hidden = true; if (wa.dataset) delete wa.dataset.waUrl; }
+    setIntake("Choose an input above.");
+    lastScopeIdentity = "";
+    refreshApprovalScope("clear-all");
+    syncFinalGates();
+  }
+  root.__BRIEFREADY_CLEAR_SESSION__ = clearFinalSession;
+  root.__BRIEFREADY_STOP_MIC__ = function () {
+    if (micWanted) stopMic("Mic stopped — prompt cleared.");
+  };
   function showVoicePlayer(blob) {
     var audio = el("intakeAudio");
     if (audio && root.URL && URL.createObjectURL) {
@@ -2224,7 +2294,10 @@ setIntake("Recording… " + t);
 
   function currentApprovedBaseline() {
     var st = (typeof state !== "undefined") ? state : null;
-    if (!st || !st.analyzed || !st.approved) return null;
+    /* Never fabricate a baseline for a pending new brief out of the
+       previous brief's approved items. */
+    if (!st || !st.analyzed || !st.approved || pendingNewBriefText())
+      return null;
     return {
       v: 1, status: "approved", savedAt: nowIso(),
       clientName: currentClientName(),
@@ -2655,7 +2728,8 @@ setIntake("Recording… " + t);
     var hasDebrief = !!(st && st.analyzed) ||
       (doc && doc.body && doc.body.classList.contains("has-debrief"));
     var gen = el("genApprovalBtn");
-    if (gen && !gen.dataset.busy) gen.disabled = !hasDebrief;
+    if (gen && !gen.dataset.busy)
+      gen.disabled = !hasDebrief || !!pendingNewBriefText();
     /* v71: Copy is NEVER hard-disabled (live v70 stayed greyed —
        stale cached JS paired with the new API). It stays clickable;
        the click handler validates and shows the exact error. Visual
@@ -2672,7 +2746,8 @@ setIntake("Recording… " + t);
     var base = null;
     try { base = getBaseline(); } catch (e) { base = null; }
     var useCur = el("scopeUseCurrentBtn");
-    if (useCur) useCur.disabled = !(st && st.analyzed && st.approved);
+    if (useCur) useCur.disabled = !(st && st.analyzed && st.approved &&
+                                    !pendingNewBriefText());
     var check = el("scopeCheckBtn");
     var scopeText = getValue("scopeInput").trim();
     if (check && check.textContent.indexOf("Checking") !== 0)

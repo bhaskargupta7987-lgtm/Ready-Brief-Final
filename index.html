@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="only light">
-<meta name="briefready-build" content="20261227-flow-v75">
-<!-- Export cache-busting: reference style.css?v=20261227-flow-v75 and script.js?v=20261227-flow-v75 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
+<meta name="briefready-build" content="20261227-ticker-v78">
+<!-- Export cache-busting: reference style.css?v=20261227-ticker-v78 and script.js?v=20261227-ticker-v78 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
 <link rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
 <meta name="theme-color" content="#6e24e9">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
@@ -60,7 +60,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="style.css?v=20261227-flow-v75">
+<link rel="stylesheet" href="style.css?v=20261227-ticker-v78">
 <noscript></noscript>
 </head>
 <body class="intro-open">
@@ -151,7 +151,10 @@
 <span>Confirmed</span><i>✦</i><span>Unclear</span><i>✦</i><span>Missing</span><i>✦</i><span>Clarity /100</span><i>✦</i><span>Build gate 70</span><i>✦</i><span>Never assume</span><i>✦</i><span>Ask first</span><i>✦</i><span>Preview from confirmed only</span><i>✦</i>
 <span>Confirmed</span><i>✦</i><span>Unclear</span><i>✦</i><span>Missing</span><i>✦</i><span>Clarity /100</span><i>✦</i><span>Build gate 70</span><i>✦</i><span>Never assume</span><i>✦</i><span>Ask first</span><i>✦</i><span>Preview from confirmed only</span><i>✦</i>
 </div></div>
-
+<div class="ticker t2" aria-hidden="true"><div class="ticker-track">
+<span>Missing</span><i>✦</i><span>Unclear</span><i>✦</i><span>Confirmed</span><i>✦</i><span>Preview from confirmed only</span><i>✦</i><span>Ask first</span><i>✦</i><span>Never assume</span><i>✦</i><span>Build gate 70</span><i>✦</i><span>Clarity /100</span><i>✦</i>
+<span>Missing</span><i>✦</i><span>Unclear</span><i>✦</i><span>Confirmed</span><i>✦</i><span>Preview from confirmed only</span><i>✦</i><span>Ask first</span><i>✦</i><span>Never assume</span><i>✦</i><span>Build gate 70</span><i>✦</i><span>Clarity /100</span><i>✦</i>
+</div></div>
 
 <main class="wrap">
   <!-- v75 side workflow: the whole flow at a glance (sticky rail on
@@ -191,9 +194,30 @@
         <div class="bubble">
           <textarea id="brief" autocomplete="off" placeholder="“Need a modern cyan coffee site ASAP, menu and prices, for our cafe…”"></textarea>
         </div>
+        <script>
+        /* v76 judge-open rule: the prompt starts EMPTY on every open /
+           reload — no Clear press needed. Clear any browser form-restore
+           value the moment the box exists (before the workspace paints),
+           unless this load carries incoming text on purpose (share
+           target, #approve= client view, #approved= return link).
+           script.js repeats this guarded clear until the user actually
+           types/loads a prompt, so a late form-restore cannot win. */
+        (function(){
+          try{
+            var h = window.location.hash || "", q = window.location.search || "";
+            if (/^#approve=/.test(h) || /^#approved=/.test(h)) return;
+            if (/[?&](text|title|url)=/.test(q)) return;
+            var b = document.getElementById("brief");
+            if (b) b.value = "";
+            var cn = document.getElementById("clientName");
+            if (cn) cn.value = "";
+          }catch(e){}
+        })();
+        </script>
         <div class="scan-row">
           <button class="primary" id="analyzeBtn" disabled>Debrief with AI →</button>
-          <button id="clearBtn" type="button">Clear</button>
+          <button id="clearPromptBtn" type="button" title="Clear only the prompt box and any hidden voice transcript — attachments, references, verdict, preview and answers stay">Clear (prompt only)</button>
+          <button id="clearBtn" type="button" title="Clear everything in this session — prompt, client name, attachments, references, voice, verdict, preview, answers, approval and scope text. Saved briefs and theme stay.">Clear</button>
           <span class="spacer"></span>
           <span id="charCount">0 characters</span>
         </div>
@@ -472,6 +496,12 @@
         <div class="next-copy">
           <h3>Shareable client approval link</h3>
           <p>Client answers + approves. <b>Return link = sign-off</b> (checksum, name self-typed).</p>
+          <ol class="next-flow" aria-label="How approval works">
+            <li><b>1</b><span>Send link</span></li>
+            <li><b>2</b><span>Client answers</span></li>
+            <li><b>3</b><span>Return = sign-off ✓</span></li>
+          </ol>
+          <ul class="next-chips"><li>No signup</li><li>Checksum-verified</li><li>WhatsApp share</li></ul>
         </div>
         <div class="next-mock mock-phone" aria-hidden="true">
           <div class="mp-notch"></div>
@@ -491,6 +521,12 @@
         <div class="next-copy">
           <h3>WhatsApp &amp; voice-note intake</h3>
           <p>Chat, speak, record or upload — same debrief.</p>
+          <ol class="next-flow" aria-label="Voice intake options">
+            <li><b>1</b><span>Paste chat</span></li>
+            <li><b>2</b><span>Speak = live words</span></li>
+            <li><b>3</b><span>Record = hidden</span></li>
+          </ol>
+          <ul class="next-chips"><li>.txt import</li><li>Voice file alone</li><li>Hinglish / Hindi</li></ul>
         </div>
         <div class="next-mock mock-chat" aria-hidden="true">
           <div class="mc-bubble">Sir, website ke baare me voice note bhej raha hu…</div>
@@ -510,6 +546,12 @@
         <div class="next-copy">
           <h3>Scope-creep guard</h3>
           <p>Paste a change request — <b>new scope flagged</b> vs approved brief.</p>
+          <ol class="next-flow" aria-label="How scope guard works">
+            <li><b>1</b><span>Approved baseline</span></li>
+            <li><b>2</b><span>Paste change</span></li>
+            <li><b>3</b><span>NEW flagged ⚑</span></li>
+          </ol>
+          <ul class="next-chips"><li>Same / New / Contradiction</li><li>Clarity re-opens</li><li>Ask first</li></ul>
         </div>
         <div class="next-mock mock-diff" aria-hidden="true">
           <div class="md-head"><span class="md-shield"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.6v5.2c0 4.6-3 8-7 9.7-4-1.7-7-5.1-7-9.7V5.6Z"/><path d="m9 11.6 2.2 2.2L15.4 9.6"/></svg></span>Diff vs approved brief</div>
@@ -586,7 +628,7 @@
 </div>
 
 <!-- Intro failsafe: KEEP INLINE in the exported index.html, before
-     script.js?v=20261227-flow-v75. It is independent of the
+     script.js?v=20261227-ticker-v78. It is independent of the
      main script. HARD RULE: when intro + Start button markup exists, this
      watchdog NEVER hides, removes or aria-hides the intro — it only repairs
      its critical inline styles and, as a last resort, unlocks the app's
@@ -595,7 +637,7 @@
 <script data-briefready-failsafe="keep-inline">
 (function(){
   "use strict";
-  var BUILD = "20261227-flow-v75";
+  var BUILD = "20261227-ticker-v78";
   window.__BRIEFREADY_BUILD__ = BUILD;
   function byId(id){ return document.getElementById(id); }
   function warn(msg, err){ /* production: silent - recovery UI carries the message */ }
@@ -858,7 +900,7 @@
   });
 })();
 </script>
-<script defer src="script.js?v=20261227-flow-v75"></script>
-<script defer src="final-features.js?v=20261227-flow-v75"></script>
+<script defer src="script.js?v=20261227-ticker-v78"></script>
+<script defer src="final-features.js?v=20261227-ticker-v78"></script>
 </body>
 </html>

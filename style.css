@@ -2597,3 +2597,120 @@ body.client-approval-mode #clientApproval{display:block}
 }
 /* v74: keep the last signal label inside a 390px phone. */
 @media(max-width:640px){.gate-row .glabel{font-size:.56rem;letter-spacing:.02em}}
+
+/* ============ v75: side workflow rail + lighter text ============ */
+/* Desktop: sticky flow rail left, content right. The diagram
+   replaces explanatory paragraphs; current step highlighted. */
+@media(min-width:1024px){
+  /* The width cap lives on main.wrap itself. Children must NOT keep
+     the older .wrap>* full-viewport width rule: inside the grid it
+     made every section ~rail-width too wide, shifting the content
+     column right and clipping its right edge off-screen. */
+  main.wrap{display:grid;grid-template-columns:204px minmax(0,1fr);
+    column-gap:34px;align-items:start;
+    width:min(1560px,calc(100vw - clamp(24px,3vw,48px)));
+    margin-inline:auto}
+  main.wrap>*{grid-column:2;min-width:0;width:auto;max-width:100%;
+    margin-inline:0}
+  main.wrap>.flow-rail{grid-column:1;grid-row:1/span 20;
+    position:sticky;top:76px;margin-top:34px}
+  .scanner{gap:18px 34px}
+  .scanner .sample-btn .t{font-size:1.02rem}
+  /* Signal-check meters shrink with the column, never past it. */
+  #gateRows{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .gate-row{min-width:0}
+}
+/* overflow-x:clip on <html> breaks position:sticky in Chrome, so
+   the rail never stuck; body/.wrap clip still guards h-scroll. */
+html{overflow-x:visible}
+/* Narrower desktops: slimmer rail + gaps so the content column
+   (samples, reference link row) still fits without squeezing. */
+@media(min-width:1024px) and (max-width:1240px){
+  main.wrap{grid-template-columns:184px minmax(0,1fr);column-gap:24px}
+  .scanner{gap:14px 24px}
+  .scanner .sample-btn .t{font-size:.95rem}
+  .first-info{gap:12px}
+  #aiStatus{white-space:normal;min-width:0}
+  .gate-head{gap:6px}
+  .gate-row{grid-template-columns:auto minmax(0,1fr)}
+  /* Voice/WhatsApp buttons keep readable labels in the narrower
+     content column instead of squeezing to clipped slivers. */
+  .intake-row{grid-template-columns:1fr 1fr auto minmax(112px,1fr);gap:7px}
+  .intake-row+.intake-row{grid-template-columns:1fr 1fr 1fr}
+  .intake-row button,.intake-row select{font-size:.86rem;
+    padding:.38rem .5rem;white-space:nowrap}
+}
+/* Signal bar stacks (as on tablet) before its labels can clip. */
+@media(min-width:1024px) and (max-width:1180px){
+  .first-info{flex-direction:column;align-items:stretch;gap:6px}
+  .first-info .gate{width:100%}
+}
+@media(max-width:640px){
+  .gate-row .glabel{font-size:.5rem;letter-spacing:0}
+}
+.flow-rail{background:var(--surface);border:1px solid var(--line);
+  border-radius:18px;padding:18px 16px 14px;
+  box-shadow:0 10px 30px rgba(42,36,28,.06)}
+.flow-title{font:600 .68rem "IBM Plex Mono",monospace;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+.flow-steps{list-style:none;margin:0;padding:0;position:relative}
+.flow-steps::before{content:"";position:absolute;left:15px;top:18px;
+  bottom:18px;width:2px;border-radius:2px;
+  background:linear-gradient(180deg,var(--violet),var(--pink),var(--amber),var(--lime))}
+.flow-steps li{position:relative}
+.flow-steps a{display:flex;gap:11px;align-items:flex-start;
+  padding:9px 8px;border-radius:12px;text-decoration:none;color:var(--ink)}
+.flow-steps a:hover{background:var(--bg-subtle)}
+.flow-dot{flex:none;width:32px;height:32px;border-radius:50%;
+  display:grid;place-items:center;position:relative;z-index:1;
+  background:var(--surface);border:2px solid var(--line);
+  font:650 .86rem "IBM Plex Mono",monospace;color:var(--muted);
+  transition:transform .15s,background .15s,color .15s,border-color .15s}
+.flow-copy{display:grid;gap:1px;padding-top:3px;min-width:0}
+.flow-copy b{font-size:.98rem;line-height:1.15}
+.flow-copy small{font-size:.76rem;line-height:1.3;color:var(--muted)}
+.flow-copy small i{font-style:normal;font-weight:650}
+.flow-copy .fc{color:var(--positive)}
+.flow-copy .fu{color:var(--warning)}
+.flow-copy .fm{color:var(--error)}
+.flow-steps li.is-current a{background:var(--bg-subtle)}
+.flow-steps li.is-current .flow-dot{background:var(--accent);
+  border-color:var(--accent);color:var(--on-accent);transform:scale(1.12)}
+.flow-steps li.is-done .flow-dot{background:var(--lime);
+  border-color:var(--lime);color:#17113a}
+.flow-note{margin:12px 2px 0;padding-top:11px;border-top:1px solid var(--line);
+  font-size:.82rem;line-height:1.45;color:var(--muted);font-weight:600}
+/* Phone/tablet: compact horizontal stepper, one row, no captions
+   beyond the label; ticker yields its height to it. */
+@media(max-width:1023px){
+  .ticker{display:none}
+  .flow-rail{margin:14px 0 2px;padding:10px 8px 8px;border-radius:14px;
+    position:sticky;top:54px;z-index:20}
+  .flow-title,.flow-note{display:none}
+  .flow-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .flow-steps::before{left:10%;right:10%;top:15px;bottom:auto;
+    width:auto;height:2px;
+    background:linear-gradient(90deg,var(--violet),var(--pink),var(--amber),var(--lime))}
+  .flow-steps a{flex-direction:column;align-items:center;gap:4px;
+    padding:2px 1px;text-align:center}
+  .flow-dot{width:30px;height:30px;font-size:.8rem}
+  .flow-copy{padding-top:0;justify-items:center}
+  .flow-copy b{font-size:.66rem;line-height:1.1}
+  .flow-copy small{display:none}
+  .hero{padding-top:16px}
+}
+/* Lighter explanatory text everywhere (diagram carries the story) */
+.block-head .hint-line{font-size:1.02rem;max-width:44em}
+.block{padding:52px 0 10px}
+.block-head{margin-bottom:26px}
+.ask .sub,.approval-link-box .sub,.scope-box .sub{font-size:1rem}
+.criteria-head span,.focus-head span{font-size:.98rem}
+.saved-note,.blueprint p{font-size:.95rem}
+.next-list p{font-size:1rem}
+#approvalNote2,#scopeBaselineNote{font-size:.95rem;color:var(--muted)}
+.approval-history{border:1px dashed var(--line);border-radius:12px;
+  padding:10px 14px;margin-top:10px;opacity:.85}
+.approval-history p{margin:4px 0}
+body.client-approval-mode main.wrap{display:block}
+@media(max-width:1023px){section[id],.ask[id]{scroll-margin-top:122px}}
+@media(min-width:1024px){section[id],.ask[id]{scroll-margin-top:84px}}

@@ -240,6 +240,29 @@ const COLOUR_DEFS = {
   silver: "#c0c0c0", grey: "#6b7280", gray: "#6b7280", charcoal: "#374151",
   black: "#111111",
 };
+const AMBIGUOUS_COLOURS = new Set(["olive","rose","coral","peach","mint",
+  "cream","gold","silver","sand","sage","rust","amber","ivory","beige",
+  "bronze","copper","khaki","plum","lavender","burgundy","maroon","lime",
+  "charcoal"]);
+function colourContextOk(src, idx, name) {
+  // v75: "Olive Table" is a name, not a colour. Ambiguous colour
+  // words need colour context, a list with a plain colour, or a
+  // plain lowercase mention that is not a food/material noun.
+  const win = src.slice(Math.max(0, idx - 52), idx + name.length + 52).toLowerCase();
+  if (/colou?rs?|theme|palette|shade|tone|\blook\b|background|\bbg\b|button|header|footer|design|style|paint|vibe|aesthetic|walls?|mein|\bme\b/.test(win))
+    return true;
+  const plain = Object.keys(COLOUR_DEFS).filter((n) =>
+    !AMBIGUOUS_COLOURS.has(n) && !n.includes(" ") && n !== name);
+  if (plain.some((n) => new RegExp("\\b" + n + "\\b").test(win)) &&
+      /\b(and|aur)\b|&|,/.test(win)) return true;
+  const after = src.slice(idx + name.length, idx + name.length + 24).toLowerCase();
+  if (/^\s+(oil|cake|jewellery|jewelry|flowers?|leaves|chutney|fruit|wood|coins?|metal|table)\b/.test(after))
+    return false;
+  const raw = src.slice(idx, idx + name.length);
+  const before = src.slice(Math.max(0, idx - 2), idx);
+  if (/^[A-Z]/.test(raw) && idx > 0 && !/(^|[.!?]\s)$/.test(before)) return false;
+  return true;
+}
 function coloursNamedIn(text, excludeSpan) {
   // -> [{name, hex, evidence}] in order of first mention. A colour
   // that only appears inside the business name ("Blue Door Cafe")
@@ -258,6 +281,7 @@ function coloursNamedIn(text, excludeSpan) {
       if (/[a-z]/.test(before) || /[a-z]/.test(after)) continue;
       if (claimed.some(([s, e]) => idx < e && idx + name.length > s)) break;
       if (excludeSpan && idx >= excludeSpan[0] && idx < excludeSpan[1]) continue;
+      if (AMBIGUOUS_COLOURS.has(name) && !colourContextOk(src, idx, name)) continue;
       claimed.push([idx, idx + name.length]);
       const canon = name === "grey" ? "gray" : name.replace("-", " ");
       if (!seen.has(canon)) {
@@ -653,8 +677,12 @@ function validate(brief, originalText) {
     : nl.nameSpan;
   const detColours = coloursNamedIn(originalText, nameSpan);
   const modelColours = (brief.design.colours || []).filter((c) => {
-    const ok = evidenceOk(c.evidence) || haystack.includes(normalise(c.name));
-    if (!ok) warnings.push(`Colour "${c.name}" removed: not named in brief.`);
+    // v75: a model colour counts only if the deterministic scan
+    // (business-name + ambiguous-word guard) also finds it in the
+    // client's words — "Olive Table" must not become olive.
+    const canon = String(c.name || "").toLowerCase().replace(/grey/, "gray");
+    const ok = detColours.some((d) => d.name === canon);
+    if (!ok) warnings.push(`Colour "${c.name}" removed: not a colour choice in brief.`);
     return ok;
   });
   const colourByName = new Map();
@@ -739,14 +767,37 @@ function validate(brief, originalText) {
     location: Boolean(brief.business.location),
     content: Boolean(brief.content?.textProvided || brief.content?.photosProvided),
   };
+  const provenEvidence = {
+    business: brief.business.evidence || brief.business.name || "",
+    type: brief.business.type || "", purpose: brief.purpose.evidence || "",
+    audience: brief.audience?.evidence || "",
+    pages: brief.pages.map((x) => x.name).join(", "),
+    features: brief.features.find((f) => f.status === "confirmed")?.evidence || "",
+    colours: brief.design.colours.map((x) => x.name).join(", "),
+    colors: brief.design.colours.map((x) => x.name).join(", "),
+    style: brief.design.colours.map((x) => x.name).join(", ") ||
+      brief.design.evidence || "",
+    deadline: brief.deadline.evidence || brief.deadline.value || "",
+    budget: brief.budget.evidence || brief.budget.value || "",
+    logo: brief.business.name || "logo",
+    title: brief.business.name || "", name: brief.business.name || "",
+    location: brief.business.location || "",
+    content: brief.content?.textProvided ? "text provided" : "",
+  };
   brief.validPromptCriteria = (brief.validPromptCriteria || []).map((c) => {
     const label = humanizeKeyText(String(c.criterion || c.label || c.name || ""));
     let stated = Boolean(c.stated && evidenceOk(c.evidence));
+    let evidence = stated ? c.evidence : "";
     if (!stated) {
       const key = Object.keys(proven).find((k) => label.toLowerCase().includes(k));
-      if (key && proven[key]) stated = true;
+      if (key && proven[key]) {
+        stated = true;
+        // v75: proven criteria carry real evidence (green, cream),
+        // never an empty/paraphrased quote the frontend must reject.
+        evidence = provenEvidence[key] || "";
+      }
     }
-    return { criterion: label, stated, evidence: stated ? (c.evidence || "") : "" };
+    return { criterion: label, stated, evidence: stated ? evidence : "" };
   }).filter((c) => c.criterion);
   if (!brief.validPromptCriteria.length) {
     const rows = [

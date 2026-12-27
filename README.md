@@ -288,3 +288,50 @@ many attachments/references push the page down, and those lists cap + scroll
 internally. One ticker strip, smaller hero/nav/buttons/player, one-line voice
 help/status/error copy (no duplicated status across hint/AI/signal), and the
 AI/signal info strip sits after the inputs. All v73 features unchanged.
+
+## v75 — approval scoping, invented-content guard, flow rail (not pushed yet)
+Build `20261227-flow-v75`. Fixes from the live v74 check:
+- **Approval/baseline scoped to the current brief**: the stored
+  sign-off record and scope baseline carry the brief text +
+  fingerprint (+ SHA-256 hash). They render as current only when
+  they match the debriefed brief; otherwise the panel says "No
+  approval for this brief yet" and the old record is shown clearly
+  separated as history for a different brief. The scope guard
+  refuses to judge this brief against another brief's baseline
+  (explicit error, check button disabled), stale approval link /
+  scope result clear on brief change (debrief/sample/load/clear),
+  and `state.approved` resets on a new debrief unless that brief's
+  own approval is imported/reopened.
+- **Preview invented-content validator** (`api/preview.js`): visible
+  text is checked against brief/confirmed/answers for category
+  upgrades ("Fine Dining"), named dishes, geo expansions (city →
+  state/"India"), extra nav items beyond confirmed pages + exact
+  CTA, prices, offers, claims/ratings, hours, phone/email, person
+  names and footer copyright year. Repair strips/replaces with
+  honest placeholders ("Menu item to be confirmed", "₹ ?", nav item
+  removed, © year removed); invented candidates score down and are
+  held best-available for a cleaner model instead of winning the
+  race at once, but invention alone never fails the preview.
+  `meta.invented` reports found/repaired. Honest limit: the check
+  is lexicon/pattern-based (dishes, states, claims, nav, prices…),
+  not a general proper-noun oracle.
+- **Prompt contradictions fixed**: colour extraction ignores
+  business-name words and ambiguous colour words without colour
+  context everywhere (frontend `parseColours`, analyze, preview —
+  "Olive Table" no longer yields olive; green+cream only, and a
+  payload colour the guarded scan cannot find is dropped).
+  Valid-prompt criteria are proven from confirmed facts/original
+  brief with real evidence attached (colours/style no longer shows
+  MISSING when green+cream are confirmed). One gate state
+  everywhere: clarity ≥70 without approval reads "Unlocked by
+  clarity — client approval still pending", never "DRAFT — no
+  clarity, no build"; below 70 stays locked DRAFT.
+- **Side workflow diagram + lighter text**: sticky left flow rail
+  on desktop (Paste → Debrief → Verdict Confirmed/Unclear/Missing →
+  Ask & approve → Preview & handoff), compact 5-step horizontal
+  stepper on phone/tablet, current step highlighted (scroll +
+  brief state), done steps ticked lime. Long explanatory
+  paragraphs/help text trimmed throughout the starting screens;
+  essential honest labels (checksum-not-identity, gate, device-only
+  saving) kept short. Compact first screen, white/light default,
+  record-hidden, reload-empty and all v74 features preserved.

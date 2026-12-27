@@ -929,8 +929,8 @@ function resetAnalysisToEmpty(keepError){
   state.lastSource = ""; state.detectedArch = ""; state.detectedVar = "";
   $("corrected").value = "";
   $("detectNote").textContent = "";
-  $("xrayText").textContent = "Debrief a brief and the client's exact words land here — flagged, never rewritten.";
-  $("xrayWhy").textContent = "Tap a flagged word to see why it was flagged.";
+  $("xrayText").textContent = "Client's exact words — flagged, never rewritten.";
+  $("xrayWhy").textContent = "Tap a flagged word for why.";
   $("aiStatus").className = "";
   $("aiStatus").innerHTML = "Fresh AI + preview every Debrief.";
   $("detectNote").textContent = "Debrief a brief first — then you can adjust the site type and style here.";
@@ -1027,6 +1027,9 @@ var VAGUE = ["modern","premium","nice","attractive","user-friendly","user friend
 var ABUSIVE = ["stupid","idiot","useless","damn","shit","fuck","bloody","nonsense"];
 var FEATURES = ["menu","prices","pricing","contact form","contact","gallery","booking","reservations","cart","checkout","login","dashboard","schedule","timings","opening hours","map","location","phone","whatsapp","instagram","resume","projects","services","case studies","testimonials","faq","blog","newsletter","search","filters","payment","upi","delivery","offers","discount","team","about","portfolio","catalogue","charts","alerts","roadmap","progress","showreel","packages","membership","trial","enquiry form","lead form","order"];
 var COLOR_DEFS = {
+  "olive green":"#5b7c1e","forest green":"#14532d","mint green":"#25e6a3",
+  "rose gold":"#e0a387","off white":"#faf7f0","terracotta":"#c65d3b",
+  "sage":"#87a878","rust":"#b7410e","amber":"#d97706","sand":"#d6c29a",
   "cyan":"#06b6d4","aqua":"#22d3ee","turquoise":"#14b8a6","teal":"#0d9488",
   "sky blue":"#38bdf8","light blue":"#4fc9ff","dark blue":"#1d4ed8","navy blue":"#1e3a8a",
   "navy":"#1e3a8a","blue":"#2563eb","indigo":"#4f46e5","violet":"#7c3aed",
@@ -1314,6 +1317,19 @@ function computeClarity(ignoreTicks){
 function exportUnlocked(){
   return state.approved || (state.clarity !== null && state.clarity >= BUILD_GATE);
 }
+/* v75: ONE gate state everywhere (clean prompt, export bar, handoff).
+   >=70 without approval is UNLOCKED, never "DRAFT — no build". */
+function gateHeaderLine(){
+  var score = state.clarity;
+  if (state.approved) return "\u2713 Client approved \u2014 ready to build.";
+  if (score !== null && score >= BUILD_GATE)
+    return "\u2713 Unlocked by clarity (" + score + "/100 clears the " +
+      BUILD_GATE + " gate) \u2014 client approval still pending. " +
+      "Send the approval link before final build.";
+  return "DRAFT \u2014 not approved yet. Clarity " +
+    (score === null ? "not scored" : score + "/100") + " is below the " +
+    BUILD_GATE + " gate. No clarity, no build.";
+}
 
 /* ============ Prioritised questions + answers + approval ============ */
 function openQuestions(){
@@ -1589,7 +1605,7 @@ function renderQuestions(){
   var cq = $("copyQuestions");
   if (cq) cq.disabled = !qs.length;
   if (!state.analyzed){
-    $("questionList").innerHTML = '<p class="q-empty">Debrief a brief \u2191 \u2014 unanswered items become Must ask / Should ask questions here.</p>';
+    $("questionList").innerHTML = '<p class="q-empty">Debrief a brief \u2191 \u2014 questions land here.</p>';
     renderAnswered();
     syncRescanBtn();
     return;
@@ -1726,21 +1742,81 @@ $("approveBtn").addEventListener("click", function(){
    reference palette the user applied, else neutral grays labelled
    to-be-confirmed. Nothing factual is invented: unknown title/logo/purpose/
    prices/hours stay as designed [?:] / dashed placeholders inside the site. */
+/* v75 colour guard: a colour word inside the business name is a
+   name, not a palette ("Olive Table" -> not olive; "Blue Door Cafe"
+   -> blue only from the explicit colour list). Ambiguous words
+   (olive/cream/gold/rose...) count only with colour context, in a
+   list with a plain colour, or as a plain lowercase mention that is
+   not a food/material noun ("olive oil", "cream cake"). */
+var AMBIGUOUS_COLOURS = {olive:1,rose:1,coral:1,peach:1,mint:1,cream:1,
+  gold:1,silver:1,sand:1,sage:1,rust:1,amber:1,ivory:1,beige:1,bronze:1,
+  copper:1,khaki:1,plum:1,lavender:1,burgundy:1,maroon:1,lime:1,charcoal:1};
+function colourNameSpans(text){
+  var src = String(text || ""), spans = [];
+  var title = (typeof state !== "undefined" && state.known && state.known.title) || "";
+  function addAll(needle){
+    if (!needle || needle.length < 2) return;
+    var low = src.toLowerCase(), n = String(needle).toLowerCase(), at = 0;
+    while ((at = low.indexOf(n, at)) !== -1){
+      spans.push([at, at + n.length]); at += n.length;
+    }
+  }
+  addAll(title);
+  var re = /(?:called|named|name\s*(?:is|:|-)|naam\s*(?:hai|:|-))\s*["\u201c']?([A-Z][A-Za-z0-9&'\u2019.-]*(?:\s+[A-Z][A-Za-z0-9&'\u2019.-]*){0,4})/g, m;
+  while ((m = re.exec(src)) !== null){
+    var at = src.indexOf(m[1], m.index);
+    if (at !== -1) spans.push([at, at + m[1].length]);
+  }
+  return spans;
+}
+function colourContextOk(src, idx, name){
+  var win = src.slice(Math.max(0, idx - 52), idx + name.length + 52).toLowerCase();
+  if (/colou?rs?|theme|palette|shade|tone|\blook\b|background|\bbg\b|button|header|footer|design|style|paint|vibe|aesthetic|walls?|mein|\bme\b/.test(win))
+    return true;
+  /* List with a plain colour: "green and cream", "black, gold". */
+  var plain = Object.keys(COLOR_DEFS).filter(function(n){
+    return !AMBIGUOUS_COLOURS[n] && n.indexOf(" ") === -1 && n !== name;
+  });
+  var hasPlain = plain.some(function(n){
+    return new RegExp("\\b" + n + "\\b").test(win);
+  });
+  if (hasPlain && /\b(and|aur)\b|&|,/.test(win)) return true;
+  /* Food/material noun right after = not a colour choice. */
+  var after = src.slice(idx + name.length, idx + name.length + 24).toLowerCase();
+  if (/^\s+(oil|cake|jewellery|jewelry|flowers?|leaves|chutney|fruit|wood|coins?|metal|table)\b/.test(after))
+    return false;
+  /* Capitalised proper-noun use ("Olive Table", "Rose Bakery") with
+     no colour context above is a name, not a palette. */
+  var raw = src.slice(idx, idx + name.length);
+  var before = src.slice(Math.max(0, idx - 2), idx);
+  if (/^[A-Z]/.test(raw) && !/(^|[.!?]\s)$/.test(before) && idx > 0)
+    return false;
+  return true;
+}
 function parseColours(text){
+  var src = String(text || "");
+  var spans = colourNameSpans(src);
+  function inName(idx){ return spans.some(function(sp){ return idx >= sp[0] && idx < sp[1]; }); }
   var names = Object.keys(COLOR_DEFS).sort(function(a,b){ return b.length - a.length; });
   var re = new RegExp("\\b(" + names.map(function(n){
     return n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }).join("|") + ")\\b", "gi");
-  var found = [], seen = {}, m;
-  while ((m = re.exec(String(text || ""))) !== null){
-    var name = m[1].toLowerCase();
+  var found = [], seen = {}, claimed = [], m;
+  while ((m = re.exec(src)) !== null){
+    var name = m[1].toLowerCase(), idx = m.index;
+    if (claimed.some(function(sp){ return idx < sp[1] && idx + name.length > sp[0]; })) continue;
+    if (inName(idx)) continue;
+    var base = name.split(" ")[0];
+    if ((AMBIGUOUS_COLOURS[name] || AMBIGUOUS_COLOURS[base]) &&
+        name.indexOf(" ") === -1 && !colourContextOk(src, idx, name)) continue;
+    claimed.push([idx, idx + name.length]);
     var canon = name === "grey" ? "gray" : name;
     if (seen[canon]) continue;
     seen[canon] = true;
-    found.push({name:name, hex:COLOR_DEFS[name], at:m.index});
+    found.push({name:name, hex:COLOR_DEFS[name], at:idx});
   }
   var hexRe = /#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi;
-  while ((m = hexRe.exec(String(text || ""))) !== null){
+  while ((m = hexRe.exec(src)) !== null){
     var hx = m[0].toLowerCase();
     if (hx.length === 4) hx = "#" + hx[1]+hx[1]+hx[2]+hx[2]+hx[3]+hx[3];
     if (seen[hx]) continue;
@@ -2566,6 +2642,8 @@ function reopenSavedBrief(entry, opts){
   refreshCorrected();
   renderGate();
   renderPreview(true);
+  if (typeof window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__ === "function")
+    window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__("reopen");
   if (!opts.quiet){
     var verdict = $("verdict");
     if (verdict && verdict.scrollIntoView)
@@ -2669,13 +2747,10 @@ function renderSavedBriefs(entriesOpt){
   }) : allEntries;
   var note = $("savedBriefsNote");
   if (note)
-    note.textContent = allEntries.length
-      ? allEntries.length + " saved on this device only \u2014 newest first, " +
-        "last " + SAVED_BRIEFS_MAX + " kept with run history, in your browser. " +
-        "Export a JSON backup or import one to move them; remove any entry and it is gone."
-      : "Saved on this device only \u2014 the last " + SAVED_BRIEFS_MAX +
-        " briefs with their previews and run history, kept in your browser. " +
-        "Export a JSON backup or import one to move them; remove any entry and it is gone.";
+    note.textContent = (allEntries.length
+      ? allEntries.length + " saved \u00b7 " : "") +
+      "This device only \u00b7 last " + SAVED_BRIEFS_MAX +
+      " \u00b7 export/import JSON.";
   var expBtn = $("savedExportBtn");
   if (expBtn) expBtn.disabled = !allEntries.length;
   if (q && allEntries.length && !entries.length){
@@ -2685,9 +2760,7 @@ function renderSavedBriefs(entriesOpt){
     return;
   }
   if (!entries.length){
-    box.innerHTML = '<p class="saved-empty">No saved briefs yet \u2014 debrief ' +
-      'a brief and, once its preview is ready, it lands here with the ' +
-      'design saved beside it.</p>';
+    box.innerHTML = '<p class="saved-empty">No saved briefs yet \u2014 debrief one and it lands here.</p>';
     return;
   }
   var sanitized = entries.map(function(e){
@@ -3329,16 +3402,16 @@ function renderCriteria(){
   if (!grid) return;
   if (!state.analyzed){
     grid.innerHTML = "";
-    if (sum) sum.textContent = "Debrief a brief — each criterion is checked against the client's own words.";
+    if (sum) sum.textContent = "Checked against the client's own words.";
     renderFocus(); return;
   }
   if (state.aiCriteria && state.aiCriteria.length){
     var aiRows = state.aiCriteria;
     var aiPass = aiRows.filter(function(r){ return r.status === "pass"; }).length;
     if (sum) sum.textContent = "AI checked: " + aiPass + " of " + aiRows.length +
-      " criteria stated in the prompt" +
-      (aiPass === aiRows.length ? " — this is a valid, buildable prompt ✓"
-                                : " — the gaps below become the Ask questions.");
+      " criteria stated" +
+      (aiPass === aiRows.length ? " — valid, buildable prompt ✓"
+                                : " — gaps become Ask questions.");
     grid.innerHTML = aiRows.map(function(r){
       var mark = r.status === "pass" ? "✓" : r.status === "partial" ? "◐" : "!";
       var st = r.status === "pass" ? "met" : r.status === "partial" ? "partly" : "missing";
@@ -3348,7 +3421,7 @@ function renderCriteria(){
     }).join("");
     renderFocus(); return;
   }
-  if (sum) sum.textContent = "AI did not return valid-prompt criteria for this run — nothing was checked locally.";
+  if (sum) sum.textContent = "No criteria returned this run.";
   grid.innerHTML = "";
   renderFocus();
 }
@@ -3356,7 +3429,7 @@ function renderFocus(){
   var el = $("focusList");
   if (!el) return;
   if (!state.analyzed){
-    el.innerHTML = '<p class="focus-empty">Debrief a brief — its main points of interest land here, with evidence.</p>';
+    el.innerHTML = '<p class="focus-empty">Debrief to see focus points.</p>';
     return;
   }
   /* Re-derive effect text so attaching an image updates the wording. */
@@ -3554,7 +3627,7 @@ function updateScore(){
   var gate = $("exportGate");
   gate.className = unlocked ? "open" : "";
   gate.textContent = unlocked
-    ? "\u2713 Unlocked — you can edit and copy this prompt" + (state.approved ? " (client approved, ready to build)." : " (clarity " + score + "/100 clears the " + BUILD_GATE + " gate).")
+    ? "\u2713 Unlocked — you can edit and copy this prompt" + (state.approved ? " (client approved, ready to build)." : " — unlocked by clarity " + score + "/100, client approval still pending.")
     : "\uD83D\uDD12 Locked — this draft is read-only and can’t be copied until clarity reaches " + BUILD_GATE + "/100 or the client approves" +
       (score !== null ? " (now " + score + "/100)" : "") + ". Answer the questions above to unlock it.";
   renderClarityDelta();
@@ -4073,9 +4146,7 @@ function designPointOuts(arch, variant){
 }
 function buildCorrected(arch, variant){
   var lines = [];
-  lines.push(state.approved
-    ? "✓ Client approved — ready to build."
-    : "DRAFT — not approved yet. No clarity, no build.");
+  lines.push(gateHeaderLine());
   lines.push("");
   if ((state.clientName || "").trim())
     lines.push("Client / project: " + state.clientName.trim() + " (label added by you in BriefReady).");
@@ -4207,7 +4278,7 @@ function refreshCorrected(){
 }
 function toMarkdown(plain){
   return plain.split("\n").map(function(line){
-    if (/^(✓ Client approved|DRAFT)/.test(line)) return "# " + line;
+    if (/^(✓ Client approved|✓ Unlocked by clarity|DRAFT)/.test(line)) return "# " + line;
     if (/^(Confirmed requirements|Focus points|Client answers|Accepted suggestions|References \(|How it should look|Open questions|Original brief)/.test(line))
       return "\n## " + line.replace(/:$/,"");
     return line;
@@ -7272,13 +7343,39 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
   state.focusPoints = fps.slice(0, 5);
 
   var critRaw = b.validPromptCriteria || b.valid_prompt_criteria || b.criteria || [];
+  /* v75: a criterion the brief/confirmed facts prove is PASS even
+     when the model paraphrased its evidence quote (green+cream was
+     shown MISSING). Evidence is re-derived from the client's words. */
+  function criteriaProof(label){
+    var l = label.toLowerCase();
+    if (/colou?r|style|design/.test(l)){
+      var cols = parseColours(text);
+      if (cols.length) return cols.map(function(x){ return x.name; }).join(", ");
+      var st = confirmed.filter(function(i){ return /^Style mentioned:/.test(i.text); })[0];
+      return st ? st.text.replace(/^Style mentioned:\s*/, "") : "";
+    }
+    if (/page/.test(l)) return state.known.pages || "";
+    if (/deadline|date/.test(l)) return state.known.date || "";
+    if (/budget|cost/.test(l)) return state.known.budget || "";
+    if (/title|logo|name/.test(l)) return state.known.title || state.known.logo || "";
+    if (/purpose|goal|action/.test(l)) return state.known.purpose || "";
+    if (/business|type/.test(l)) return state.known.title || state.detectedArch || "";
+    if (/audience/.test(l)){
+      var au = confirmed.filter(function(i){ return /^Audience:/.test(i.text); })[0];
+      return au ? au.text.replace(/^Audience:\s*/, "") : "";
+    }
+    if (/feature/.test(l)) return confirmed.length ? confirmed[0].text : "";
+    return "";
+  }
   var crit = (Array.isArray(critRaw) ? critRaw : []).map(function(c){
     if (!c || typeof c !== "object") return null;
     var label = String(c.criterion || c.label || c.name || "").trim();
     if (!label) return null;
-    var stated = !!(c.stated || c.pass || c.met) && evidenceValid(c.evidence, text);
+    var proof = criteriaProof(label);
+    var stated = (!!(c.stated || c.pass || c.met) && evidenceValid(c.evidence, text)) || !!proof;
+    var ev = evidenceValid(c.evidence, text) ? c.evidence : proof;
     return {status: stated ? "pass" : "missing", label:label,
-            evidence: stated ? "“" + c.evidence + "”" : "Not stated in the prompt — it becomes an Ask question."};
+            evidence: stated ? "“" + ev + "”" : "Not stated — becomes an Ask question."};
   }).filter(Boolean);
   if (crit.length) state.aiCriteria = crit;
 
@@ -7290,17 +7387,17 @@ function applyAiBrief(data, text, runSeed, runNo, imageChoice, opts){
     });
   });
   state.items = {confirmed:confirmed, unclear:unclear, missing:missing};
-  $("detectNote").textContent = "AI debrief run #" + runNo + " — please confirm: " +
-    (state.detectedArch || "site type not named by AI — pick one above") +
-    " · AI-designed preview · run #" + runNo +
-    " — watch the popup at the bottom right, See preview opens it in a new tab (style: " + layout.variant +
-    ", a suggestion to confirm, not a client fact)" +
-    ($("archSel").value || $("varSel").value ? " (your manual override is active)" : "");
+  $("detectNote").textContent = "Run #" + runNo + " · " +
+    (state.detectedArch || "type not named — pick above") +
+    " · style " + layout.variant + " (suggestion, confirm)" +
+    ($("archSel").value || $("varSel").value ? " · manual override on" : "");
   if (isRescan){
     markAnsweredItems();
     state.scannedAnswersKey = answerRecordsKey(state.answerRecords);
   }
   renderXray(); renderCats();
+  if (typeof window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__ === "function")
+    window.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__("debrief");
   if (isRescan && opts.prevClarity != null && state.clarity !== null){
     state.lastRescan = {
       from: opts.prevClarity, to: state.clarity,
@@ -8927,4 +9024,56 @@ renderPreview(true);
      a scrollTo + repaint on every frame and was a main cause of the
      first sections feeling laggy. Anchor glides come from the CSS
      scroll-behavior:smooth rule. */
+})();
+
+/* ============ v75 side workflow rail: current step ============ */
+(function(){
+  var rail = document.getElementById("flowRail");
+  if (!rail) return;
+  var steps = Array.prototype.slice.call(rail.querySelectorAll("[data-flow-step]"));
+  var scrollStep = 1;
+  function stateStep(){
+    try{
+      if (typeof state !== "undefined" && state.analyzed){
+        if (state.approved) return 5;
+        return scrollStep >= 3 ? scrollStep : 3;
+      }
+      var brief = document.getElementById("brief");
+      var hasText = brief && brief.value.trim().length > 0;
+      return hasText ? 2 : 1;
+    }catch(e){ return scrollStep; }
+  }
+  function paint(){
+    var cur = stateStep();
+    var analyzed = false, approved = false;
+    try{ analyzed = !!(typeof state !== "undefined" && state.analyzed);
+         approved = !!(typeof state !== "undefined" && state.approved); }catch(e){}
+    steps.forEach(function(el){
+      var n = Number(el.getAttribute("data-flow-step"));
+      var done = (n <= 2 && analyzed) || (n === 3 && analyzed) ||
+                 (n === 4 && approved);
+      el.classList.toggle("is-current", n === cur);
+      el.classList.toggle("is-done", done && n !== cur);
+      if (n === cur) el.setAttribute("aria-current", "step");
+      else el.removeAttribute("aria-current");
+    });
+  }
+  if (typeof IntersectionObserver !== "undefined"){
+    var map = {scan:1, verdict:3, ask:4, prompt:5, saved:5, next:5};
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting && map[en.target.id]){
+          scrollStep = map[en.target.id]; paint();
+        }
+      });
+    }, {rootMargin:"-30% 0px -55% 0px"});
+    Object.keys(map).forEach(function(id){
+      var el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  }
+  var briefEl = document.getElementById("brief");
+  if (briefEl) briefEl.addEventListener("input", paint);
+  setInterval(paint, 900);
+  paint();
 })();

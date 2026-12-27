@@ -134,6 +134,26 @@ const COLOUR_DEFS = {
   silver: "#c0c0c0", grey: "#6b7280", gray: "#6b7280", charcoal: "#374151",
   black: "#111111",
 };
+const AMBIGUOUS_COLOURS = new Set(["olive","rose","coral","peach","mint",
+  "cream","gold","silver","sand","sage","rust","amber","ivory","beige",
+  "bronze","copper","khaki","plum","lavender","burgundy","maroon","lime",
+  "charcoal"]);
+function colourContextOk(src, idx, name) {
+  const win = src.slice(Math.max(0, idx - 52), idx + name.length + 52).toLowerCase();
+  if (/colou?rs?|theme|palette|shade|tone|\blook\b|background|\bbg\b|button|header|footer|design|style|paint|vibe|aesthetic|walls?|mein|\bme\b/.test(win))
+    return true;
+  const plain = Object.keys(COLOUR_DEFS).filter((n) =>
+    !AMBIGUOUS_COLOURS.has(n) && !n.includes(" ") && n !== name);
+  if (plain.some((n) => new RegExp("\\b" + n + "\\b").test(win)) &&
+      /\b(and|aur)\b|&|,/.test(win)) return true;
+  const after = src.slice(idx + name.length, idx + name.length + 24).toLowerCase();
+  if (/^\s+(oil|cake|jewellery|jewelry|flowers?|leaves|chutney|fruit|wood|coins?|metal|table)\b/.test(after))
+    return false;
+  const raw = src.slice(idx, idx + name.length);
+  const before = src.slice(Math.max(0, idx - 2), idx);
+  if (/^[A-Z]/.test(raw) && idx > 0 && !/(^|[.!?]\s)$/.test(before)) return false;
+  return true;
+}
 function coloursNamedIn(text, excludeSpan) {
   // -> [{name, hex, evidence}] in order of first mention. A colour
   // that only appears inside the business name ("Blue Door Cafe")
@@ -152,6 +172,7 @@ function coloursNamedIn(text, excludeSpan) {
       if (/[a-z]/.test(before) || /[a-z]/.test(after)) continue;
       if (claimed.some(([s, e]) => idx < e && idx + name.length > s)) break;
       if (excludeSpan && idx >= excludeSpan[0] && idx < excludeSpan[1]) continue;
+      if (AMBIGUOUS_COLOURS.has(name) && !colourContextOk(src, idx, name)) continue;
       claimed.push([idx, idx + name.length]);
       const canon = name === "grey" ? "gray" : name.replace("-", " ");
       if (!seen.has(canon)) {
@@ -262,7 +283,12 @@ function previewChecklist(brief) {
   const formKind = /book|reservation|appointment/.test(probe) ? "booking" : "contact";
   const title = String(brief?.known?.title || brief?.business?.name ||
     brief?.clientName || "").trim() || null;
-  return { confirmed, navLabels, sections, cta, formRequired, formKind, title };
+  const allowedText = [original, confirmed.join(" "), answersText,
+    JSON.stringify(brief?.known || {}), title || "", navLabels.join(" "),
+    cta || "", sectionOrder.join(" "),
+    String(brief?.purpose?.primaryGoal || "")].join(" ");
+  return { confirmed, navLabels, sections, cta, formRequired, formKind,
+    title, allowedText };
 }
 function previewCompleteness(html, checklist, named) {
   const visible = _visibleText(html);
@@ -390,6 +416,145 @@ function _repairPreview(html, checklist, named, report) {
   if (!/<\/html>\s*$/i.test(out.trim())) { out += "</html>"; repaired.push("closing html"); }
   return { html: out, repaired };
 }
+
+// ---- v75 invented-content validator + repair ----
+// Live v74 preview invented "Fine Dining", named dishes, "Madhya
+// Pradesh" (brief said only Jabalpur), an extra BOOKING nav item and
+// a ©2027 footer for the Olive Table sample. Deterministic check of
+// visible text against brief/confirmed/answers: category upgrades,
+// dishes/products, geo expansions, prices, offers, claims, hours,
+// phone/email, copyright year, and nav items beyond confirmed pages.
+// Repair strips/replaces with honest placeholders; the race prefers
+// a clean model (invented candidates are held best-available, never
+// instant winners) but invention alone never fails the preview.
+const _DISHES = ["butter chicken","paneer tikka","paneer butter masala",
+  "dal makhani","biryani","masala dosa","idli sambar","vada pav","pav bhaji",
+  "chole bhature","rajma chawal","aloo paratha","chicken tikka","tandoori chicken",
+  "palak paneer","shahi paneer","kadai paneer","malai kofta","dum aloo",
+  "hakka noodles","manchurian","spring rolls","momos","samosa","kachori",
+  "jalebi","gulab jamun","rasmalai","kulfi","falooda","lassi","cold coffee",
+  "cappuccino","espresso","latte","mocha","pizza","burger","pasta","sushi",
+  "ramen","tacos","burrito","sandwich","salad bowl","grilled sandwich",
+  "white sauce pasta","red sauce pasta","garlic bread","french fries",
+  "brownie","cheesecake","tiramisu","pancakes","waffles","omelette"];
+const _GEO_EXPANSIONS = ["madhya pradesh","uttar pradesh","maharashtra",
+  "rajasthan","gujarat","karnataka","tamil nadu","kerala","west bengal",
+  "punjab","haryana","bihar","odisha","assam","telangana","andhra pradesh",
+  "chhattisgarh","jharkhand","uttarakhand","himachal pradesh","goa","delhi ncr",
+  "india"];
+const _CATEGORY_UPGRADES = ["fine dining","fine-dining","gourmet","upscale",
+  "five-star","5-star","five star","world-class","world class","award-winning",
+  "award winning","luxury","premium","authentic","traditional","best in town",
+  "no. 1","number one","#1"];
+function _allowedHas(allowedLower, phrase) {
+  return allowedLower.includes(String(phrase).toLowerCase());
+}
+function inventedContent(html, checklist) {
+  const allowed = String(checklist?.allowedText || "").toLowerCase();
+  const visible = _visibleText(html);
+  const lower = visible.toLowerCase();
+  const found = [];
+  const note = (kind, text) => {
+    if (!found.some((f) => f.kind === kind &&
+        f.text.toLowerCase() === String(text).toLowerCase()))
+      found.push({ kind, text: String(text) });
+  };
+  for (const d of _DISHES)
+    if (lower.includes(d) && !_allowedHas(allowed, d)) note("dish", d);
+  for (const g of _GEO_EXPANSIONS)
+    if (new RegExp("\\b" + g.replace(/ /g, "\\s+") + "\\b").test(lower) &&
+        !new RegExp("\\b" + g.replace(/ /g, "\\s+") + "\\b").test(allowed))
+      note("geo", g);
+  for (const c of _CATEGORY_UPGRADES)
+    if (lower.includes(c) && !_allowedHas(allowed, c)) note("category", c);
+  for (const m of visible.matchAll(/(?:©|copyright|\(c\))\s*((?:19|20)\d{2})/gi)) {
+    const yr = m[1];
+    if (!new RegExp("(?:©|copyright|since|est\\.?|established)[^.]{0,24}" + yr, "i").test(allowed))
+      note("copyright-year", m[0]);
+  }
+  const allowedNumbers = new Set((allowed.match(/[\d,]+/g) || [])
+    .map((n) => n.replace(/,/g, "")));
+  for (const m of visible.matchAll(/(?:₹|rs\.?|inr|\$)\s*([\d,]+(?:\.\d+)?)/gi))
+    if (!allowedNumbers.has(m[1].replace(/,/g, ""))) note("price", m[0]);
+  for (const m of visible.matchAll(/\b\d+\s*%\s*off\b|buy one get one|\bbogo\b|free delivery|free shipping/gi))
+    if (!_allowedHas(allowed, m[0])) note("offer", m[0]);
+  for (const m of visible.matchAll(/\bsince\s+(?:19|20)\d{2}\b|\b\d+\+?\s*years?\s+(?:of\s+)?experience\b|\b\d(?:\.\d)?\s*(?:★|stars?\b)|\b\d[\d,]*\+?\s+(?:happy\s+)?(?:customers|clients|guests|orders|reviews)\b/gi))
+    if (!_allowedHas(allowed, m[0])) note("claim", m[0]);
+  if (!/\d{1,2}(?::\d{2})?\s*(?:am|pm)/i.test(allowed))
+    for (const m of visible.matchAll(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi))
+      note("hours", m[0]);
+  for (const m of visible.matchAll(/(?:\+91[\s-]?)?[6-9]\d{9}\b/g))
+    if (!allowed.replace(/\D/g, "").includes(m[0].replace(/\D/g, "").slice(-10)))
+      note("phone", m[0]);
+  for (const m of visible.matchAll(/[\w.+-]+@[\w-]+\.[\w.]+/g))
+    if (!_allowedHas(allowed, m[0])) note("email", m[0]);
+  for (const m of visible.matchAll(/\b(?:chef|owner|founder|mr\.?|mrs\.?|dr\.?)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/g))
+    if (!_allowedHas(allowed, m[1])) note("person", m[0]);
+  // Nav items beyond confirmed pages (+ exact CTA / title).
+  const navLabels = (checklist?.navLabels || []).map((x) => x.toLowerCase());
+  if (navLabels.length) {
+    const navHtml = (String(html).match(/<(?:nav|header|aside)[\s\S]*?<\/(?:nav|header|aside)>/gi) || []).join(" ");
+    for (const m of navHtml.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)) {
+      const text = _visibleText(m[1]).trim();
+      const t = text.toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
+      if (!t || t.length < 2) continue;
+      const ok = navLabels.includes(t) ||
+        (checklist.cta && t === checklist.cta.toLowerCase()) ||
+        (checklist.title && t === checklist.title.toLowerCase());
+      if (!ok) note("nav", text);
+    }
+  }
+  return found;
+}
+function repairInvented(html, checklist, found) {
+  if (!found.length) return { html, repaired: [] };
+  const allowed = String(checklist?.allowedText || "").toLowerCase();
+  const repaired = [];
+  let out = String(html);
+  // 1) Extra nav links removed whole (only inside nav/header/aside).
+  const navBad = found.filter((f) => f.kind === "nav").map((f) => f.text.toLowerCase());
+  if (navBad.length) {
+    out = out.replace(/<(nav|header|aside)\b[\s\S]*?<\/\1>/gi, (block) =>
+      block.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, (a) => {
+        const text = _visibleText(a).trim().toLowerCase();
+        if (navBad.includes(text)) { repaired.push("nav removed: " + text); return ""; }
+        return a;
+      }));
+  }
+  // 2) Visible-text replacements (style/tag interiors untouched).
+  const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  out = out.split(/(<style[\s\S]*?<\/style>|<[^>]+>)/gi).map((part) => {
+    if (part.startsWith("<")) return part;
+    let t = part;
+    for (const f of found) {
+      if (f.kind === "nav") continue;
+      const re = new RegExp(escRe(f.text), "gi");
+      if (!re.test(t)) continue;
+      let replacement = "";
+      if (f.kind === "dish") replacement = "Menu item to be confirmed";
+      else if (f.kind === "geo")
+        replacement = t.trim().toLowerCase() === f.text.toLowerCase()
+          ? "Location to be confirmed" : "";
+      else if (f.kind === "category")
+        replacement = /fine dining|gourmet|upscale/.test(f.text) &&
+          allowed.includes("restaurant") ? "Restaurant" : "";
+      else if (f.kind === "copyright-year")
+        replacement = f.text.replace(/\s*(?:19|20)\d{2}\s*/, " ");
+      else if (f.kind === "price") replacement = "₹ ?";
+      else if (f.kind === "offer") replacement = "Offer to be confirmed";
+      else if (f.kind === "hours") replacement = "time to be confirmed";
+      else if (f.kind === "phone") replacement = "Phone to be confirmed";
+      else if (f.kind === "person") replacement = "Name to be confirmed";
+      t = t.replace(new RegExp(escRe(f.text), "gi"), replacement);
+      if (!repaired.includes(f.kind + ": " + f.text))
+        repaired.push(f.kind + ": " + f.text);
+    }
+    return t.replace(/\s+,/g, ",").replace(/,\s*,/g, ",")
+      .replace(/\s{2,}/g, " ").replace(/,\s*([.!?])/g, "$1");
+  }).join("");
+  return { html: out, repaired };
+}
+
 function _humanizeVisible(html) {
   return String(html || "").split(/(<style[\s\S]*?<\/style>|<[^>]+>)/gi)
     .map((part) => part.startsWith("<") ? part : humanizeKeyText(part)).join("");
@@ -540,13 +705,6 @@ function namedColoursOf(brief) {
         !out.some((o) => o.name === canon) && out.length < 12)
       out.push({ name: canon, hex });
   };
-  const list = Array.isArray(brief?.namedColours) ? brief.namedColours : [];
-  for (const c of list.slice(0, 12)) {
-    const name = String(c?.name || "").toLowerCase().replace(/[^a-z #]/g, "").trim();
-    let hex = String(c?.hex || "").toLowerCase();
-    if (/^#[0-9a-f]{3}$/.test(hex)) hex = "#" + hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3];
-    push(name, /^#[0-9a-f]{6}$/.test(hex) ? hex : COLOUR_DEFS[name]);
-  }
   const answersText = brief?.clientAnswers && typeof brief.clientAnswers === "object"
     ? Object.values(brief.clientAnswers).join(" ") : "";
   const designText = (brief?.design?.colours || [])
@@ -554,9 +712,22 @@ function namedColoursOf(brief) {
   const title = String(brief?.known?.title || brief?.business?.name || "");
   const briefText = String(brief?.originalBrief || brief?.originalText || "");
   const titleAt = title ? briefText.indexOf(title) : -1;
-  for (const c of coloursNamedIn(briefText + " " + answersText + " " + designText,
-      titleAt === -1 ? null : [titleAt, titleAt + title.length]))
-    push(c.name, c.hex);
+  const det = coloursNamedIn(briefText + " " + answersText + " " + designText,
+      titleAt === -1 ? null : [titleAt, titleAt + title.length]);
+  const detNames = new Set(det.map((c) => c.name));
+  const list = Array.isArray(brief?.namedColours) ? brief.namedColours : [];
+  for (const c of list.slice(0, 12)) {
+    const name = String(c?.name || "").toLowerCase().replace(/[^a-z #]/g, "").trim();
+    let hex = String(c?.hex || "").toLowerCase();
+    if (/^#[0-9a-f]{3}$/.test(hex)) hex = "#" + hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3];
+    // v75: payload colours are not trusted blindly — "olive" sent
+    // because the business is Olive Table must not become a palette
+    // colour. Keep a payload colour only if the guarded scan of the
+    // brief/answers finds it, or it is a bare hex the client gave.
+    if (!detNames.has(name) && !name.startsWith("#")) continue;
+    push(name, /^#[0-9a-f]{6}$/.test(hex) ? hex : COLOUR_DEFS[name]);
+  }
+  for (const c of det) push(c.name, c.hex);
   return out;
 }
 
@@ -952,6 +1123,7 @@ ${checklist.formRequired ? `- A real form (${checklist.formKind}) built as <div 
 
 Grounding rules (strict):
 - Use ONLY facts from the brief JSON. Unknown title = "[Title?]". Never invent business name, prices (use "₹ ?"), products, menu items, hours, phone, claims, discounts or offers (no "70% OFF", "free shipping" unless the brief says so — use dashed placeholders like "offer to be confirmed" instead, including inside a marquee).
+- NO INVENTED CONTENT (checked deterministically, invented designs lose): navigation links ONLY for the confirmed pages listed above${checklist.cta ? ` plus the one CTA button "${checklist.cta}"` : ""} — no extra BOOKING/Shop/Gallery nav item. No category upgrade ("Fine Dining", "luxury", "gourmet", "premium") unless the brief says it. No named dishes/products/menu items unless the brief names them — use "Menu item to be confirmed" placeholders. No geography beyond the place the brief states (a city is not its state/country — do not add the state or "India"). Footer: NO copyright year (no "© 2027") unless the brief states one. No ratings, customer counts, "since YYYY", opening hours, phone or email unless stated — dashed "to be confirmed" placeholders instead.
 ${named.length
   ? `- COLOURS — EVERY named colour must visibly appear: ${colourList}. Give EACH one a real visible role (nav band/rail, hero, section bands, list-row accents/borders, buttons, footer) — not just a hairline. Before finishing, check them off one by one: ${named.map((c) => c.name).join(" ✓, ")} ✓. A design missing any of them (e.g. no yellow) is a failure. Use only these colours and their tints/shades, plus neutral white/grey/black for text and surfaces.`
   : `- Colours: none named in the brief — neutral grey/white with a dashed "colours to be confirmed" note.`}
@@ -1056,6 +1228,11 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
       // logo in the header, and every named colour visibly present.
       const svgQ = aiImagesAsked ? svgQuality(html) : null;
       html = _humanizeVisible(html);
+      // v75: invented content is repaired to placeholders, and the
+      // candidate is scored down / held for a cleaner model.
+      const invented = inventedContent(html, checklist);
+      const inventedRepair = repairInvented(html, checklist, invented);
+      html = inventedRepair.html;
       html = embedImages(html, logos, products);
       // Completeness is scored BEFORE repair/colour-bar so the race
       // prefers a genuinely complete design; repair then guarantees
@@ -1085,6 +1262,10 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
         aiImagesAsked, aiSvgIllustrations: (html.match(/<svg[\s>]/gi) || []).length,
         svgBold: svgQ ? svgQ.good : null,
         svgWeakFallback: Boolean(svgQ && svgQ.good < 2),
+        invented: {
+          found: invented.map((f) => f.kind + ": " + f.text),
+          repaired: inventedRepair.repaired,
+        },
         completeness: {
           score: Math.round(finalReport.score * 1000) / 1000,
           present: finalReport.present, total: finalReport.total,
@@ -1094,8 +1275,9 @@ Return ONLY the HTML document, no markdown fences, no explanation.`;
           modelMissing: report.missing.map((m) => m.kind + ": " + m.label),
         },
       }, _svgGood: svgQ ? svgQ.good : 99,
-      _complete: report.complete,
-      _score: report.score * 100 + Math.min(10, (svgQ ? svgQ.good : 2) * 2) };
+      _complete: report.complete && invented.length === 0,
+      _score: report.score * 100 + Math.min(10, (svgQ ? svgQ.good : 2) * 2) -
+        invented.length * 8 };
     } finally { clearTimeout(timer); }
   };
   // Best-available race: a COMPLETE preview (nav/sections/CTA/form/

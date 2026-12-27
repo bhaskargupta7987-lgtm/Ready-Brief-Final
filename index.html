@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="only light">
-<meta name="briefready-build" content="20261226-compact-v74">
-<!-- Export cache-busting: reference style.css?v=20261226-compact-v74 and script.js?v=20261226-compact-v74 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
+<meta name="briefready-build" content="20261227-flow-v75">
+<!-- Export cache-busting: reference style.css?v=20261227-flow-v75 and script.js?v=20261227-flow-v75 so a stale cached file can never pair with a newer index.html. Keep the intro failsafe script inline in the exported index, before script.js. -->
 <link rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
 <meta name="theme-color" content="#6e24e9">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%236e24e9%22%2F%3E%3Cpath%20d%3D%22M20%2015v34M20%2015h11a8.5%208.5%200%200%201%200%2017H20m0%200h12.5a8.5%208.5%200%200%201%200%2017H20%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%225.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2249.5%22%20cy%3D%2215%22%20r%3D%225%22%20fill%3D%22%2384cc16%22%2F%3E%3C%2Fsvg%3E">
@@ -60,7 +60,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="style.css?v=20261226-compact-v74">
+<link rel="stylesheet" href="style.css?v=20261227-flow-v75">
 <noscript></noscript>
 </head>
 <body class="intro-open">
@@ -89,8 +89,7 @@
       <li><i class="d-u" aria-hidden="true"></i>Unclear</li>
       <li><i class="d-m" aria-hidden="true"></i>Missing</li>
     </ul>
-    <p class="intro-sub">Paste a messy client message and see exactly what they said,
-      what they only hinted at, and what nobody has asked yet — with receipts, never assumptions.</p>
+    <p class="intro-sub">Messy message in. Confirmed, unclear, missing — with receipts.</p>
     <div class="intro-cta-row">
       <button type="button" id="startBtn" style="display:inline-flex!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;align-items:center;justify-content:center;gap:14px;min-height:56px;padding:1rem 2.1rem;border-radius:999px;cursor:pointer;background:linear-gradient(92deg,#6e24e9,#ce35ab 55%,#fa516d);color:#ffffff;border:0;box-shadow:0 14px 34px rgba(206,53,171,.35);font-size:1.06rem;font-weight:550">Start analysing the prompts <span class="arr" aria-hidden="true">→</span></button>
       <span class="intro-skip" aria-hidden="true">click or press any key to skip the animation</span>
@@ -155,6 +154,19 @@
 
 
 <main class="wrap">
+  <!-- v75 side workflow: the whole flow at a glance (sticky rail on
+       desktop, compact stepper on phone) instead of paragraphs. -->
+  <aside class="flow-rail" id="flowRail" aria-label="How BriefReady works">
+    <p class="flow-title">How it flows</p>
+    <ol class="flow-steps">
+      <li data-flow-step="1"><a href="#scan"><span class="flow-dot">1</span><span class="flow-copy"><b>Paste</b><small>brief · voice · files</small></span></a></li>
+      <li data-flow-step="2"><a href="#scan"><span class="flow-dot">2</span><span class="flow-copy"><b>Debrief</b><small>AI reads exact words</small></span></a></li>
+      <li data-flow-step="3"><a href="#verdict"><span class="flow-dot">3</span><span class="flow-copy"><b>Verdict</b><small><i class="fc">Confirmed</i> · <i class="fu">Unclear</i> · <i class="fm">Missing</i></small></span></a></li>
+      <li data-flow-step="4"><a href="#ask"><span class="flow-dot">4</span><span class="flow-copy"><b>Ask &amp; approve</b><small>questions → client link</small></span></a></li>
+      <li data-flow-step="5"><a href="#prompt"><span class="flow-dot">5</span><span class="flow-copy"><b>Preview &amp; handoff</b><small>design + pack · gate 70</small></span></a></li>
+    </ol>
+    <p class="flow-note">Never assume.<br>Ask first.</p>
+  </aside>
   <!-- 01 · DEBRIEF TOOL: every input at the top -->
   <section class="hero" id="scan" aria-labelledby="h-hero">
     <div class="hero-head">
@@ -162,8 +174,8 @@
         <p class="hero-eyebrow">01 · Debrief</p>
         <h1 id="h-hero">Vague in. <span class="hl">Clear</span> out<span class="dot-pink">.</span></h1>
       </div>
-      <p class="lede">Paste a client message. Get <b class="c-pos">confirmed</b> /
-        <b class="c-warn">unclear</b> / <b class="c-err">missing</b> + a preview.</p>
+      <p class="lede">Follow the flow — <b class="c-pos">confirmed</b> /
+        <b class="c-warn">unclear</b> / <b class="c-err">missing</b>, then preview.</p>
     </div>
 
     <div class="scanner">
@@ -269,7 +281,7 @@
       <div class="block-head">
         <div>
           <h2 id="h-analysis" data-num="02">The verdict</h2>
-          <p class="hint-line">Drag cards between piles by their ⠿ handle (or long-press a card). Tick them off as the client answers — or Tick all when every point is done.</p>
+          <p class="hint-line">Drag cards to reclassify. Tick as the client answers.</p>
         </div>
         <div class="score-wrap">
           <div class="ring" role="img" aria-label="Clarity score dial">
@@ -286,7 +298,7 @@
               <div id="scoreFill"></div>
             </div>
             <span id="clarityDelta" class="clarity-delta" aria-live="polite" hidden></span>
-            <p class="score-formula">Clarity blends confirmed facts, answered essentials and clean language. Build gate: 70/100.</p>
+            <p class="score-formula">Build gate: 70/100.</p>
           </div>
         </div>
       </div>
@@ -307,28 +319,28 @@
             <span class="lg-t">typo?</span><span class="lg-c">confirmed</span>
           </div>
         </div>
-        <p id="xrayText">Debrief a brief and the client's exact words land here — flagged, never rewritten.</p>
-        <p id="xrayWhy" aria-live="polite">Tap a flagged word to see why it was flagged.</p>
+        <p id="xrayText">Client's exact words — flagged, never rewritten.</p>
+        <p id="xrayWhy" aria-live="polite">Tap a flagged word for why.</p>
       </div>
       <div class="criteria" id="criteriaBox" aria-labelledby="h-criteria">
-        <div class="criteria-head"><h3 id="h-criteria">Is this a valid prompt?</h3><span id="criteriaSummary">Debrief a brief — each criterion is checked against the client's own words.</span></div>
+        <div class="criteria-head"><h3 id="h-criteria">Is this a valid prompt?</h3><span id="criteriaSummary">Checked against the client's own words.</span></div>
         <div class="criteria-grid" id="criteriaGrid"></div>
       </div>
       <div class="focusbox" id="focusBox" aria-labelledby="h-focus">
-        <div class="focus-head"><h3 id="h-focus">Focus points</h3><span>What the client wants front &amp; centre — this drives the preview.</span></div>
-        <div id="focusList"><p class="focus-empty">Debrief a brief — its main points of interest land here, with evidence.</p></div>
+        <div class="focus-head"><h3 id="h-focus">Focus points</h3><span>What must stand out.</span></div>
+        <div id="focusList"><p class="focus-empty">Debrief to see focus points.</p></div>
       </div>
       <div class="tick-bar">
         <button id="tickAllBtn" type="button" disabled>Tick all ✓</button>
         <span id="tickAllNote" aria-live="polite">Debrief a brief — then tick every verdict point at once.</span>
       </div>
       <div id="cats"></div>
-      <p class="drag-tip">⠿ drag handle / long-press card to reclassify or reorder · focus ⠿ + arrow keys moves too · Esc cancels a drag · ✎ edits any item · clarity updates live</p>
+      <p class="drag-tip">⠿ drag / long-press to move · ✎ edit · clarity updates live</p>
       <div class="ask" id="ask" aria-labelledby="h-ask">
         <div class="ask-head">
           <h3 id="h-ask">Ask, answer, approve</h3>
         </div>
-        <p class="sub">Must ask first, then Should ask. Type the client's answer — that enables <b>Rescan verdict</b> below: AI re-reads the original prompt plus your answers and re-scores clarity, up or down. Copying just the questions is always allowed.</p>
+        <p class="sub">Must-ask first. Answers enable <b>Rescan</b>.</p>
         <div class="row" style="margin:0 0 16px">
           <button class="primary" id="copyQuestions" type="button" disabled>Copy questions for the client</button>
           <span id="qCopyNote" aria-live="polite"></span>
@@ -345,14 +357,14 @@
         </div>
         <div class="approval-link-box" aria-labelledby="h-approval-link">
           <h4 id="h-approval-link">Shareable client approval link</h4>
-          <p class="sub">Send one link. The client answers the open questions and approves on their own device, then sends a tamper-evident return link back (checksum-verified; the name is typed by the client, not identity-verified). Approval cannot be self-certified here.</p>
+          <p class="sub">Client answers + approves via link. Return link = sign-off (checksum, not identity).</p>
           <div class="row">
             <button type="button" class="primary" id="genApprovalBtn" disabled aria-describedby="approvalNote2">Create client approval link</button>
             <button type="button" id="copyApprovalBtn" aria-disabled="true">Copy link</button>
             <a id="waApprovalLink" href="#" target="_blank" rel="noopener" hidden>Send on WhatsApp ↗</a>
           </div>
           <input type="text" id="approvalLinkOut" readonly autocomplete="off" placeholder="Your approval link will appear here" aria-label="Client approval link">
-          <p id="approvalNote2" aria-live="polite">Debrief first — then create the link. It carries the brief, verdict and open questions inside it, so long briefs make long links; if a chat app cuts it, send by email. No account, nothing stored on a server.</p>
+          <p id="approvalNote2" aria-live="polite">Debrief first — then create the link.</p>
           <label class="import-label" for="importApprovalText">Client sent the return link back?</label>
           <div class="row">
             <input type="text" id="importApprovalText" autocomplete="off" placeholder="Paste the client's approved return link…" aria-label="Paste client approved return link">
@@ -362,8 +374,8 @@
         </div>
     <div class="scope-box" aria-labelledby="h-scope">
       <h3 id="h-scope">Scope-creep guard — check a new request</h3>
-      <p class="sub">Paste the mid-build change request. It is diffed against the client-approved brief: genuinely new work is flagged, unchanged scope is shown as unchanged, and clarity re-opens before extra work starts.</p>
-      <p id="scopeBaselineNote" aria-live="polite">No approved baseline yet — import a client sign-off above and it is saved here automatically.</p>
+      <p class="sub">New request vs approved brief — new work flagged.</p>
+      <p id="scopeBaselineNote" aria-live="polite">No approved baseline yet.</p>
       <div class="row"><button type="button" id="scopeUseCurrentBtn" disabled aria-describedby="scopeBaselineNote">Use current approved brief as baseline</button></div>
       <textarea id="scopeInput" autocomplete="off" placeholder="Example only — paste the client’s new request here, e.g. “Online ordering bhi add kar do…”" aria-label="New change request to check against approved brief"></textarea>
       <div class="row">
@@ -374,7 +386,7 @@
     </div>
         <div class="suggestions" id="suggestionsBox" hidden aria-labelledby="h-suggestions">
           <h4 id="h-suggestions">Suggestions to strengthen this idea</h4>
-          <p class="sug-sub">Client approved ✓ — here are 5 ideas worth adding to the existing prompt. Tick the ones you like, then add them into the design blueprint and the handoff pack so whoever builds next includes them.</p>
+          <p class="sug-sub">Approved ✓ — tick ideas to add to blueprint + handoff.</p>
           <div id="suggestionList"></div>
           <div class="row">
             <button id="sugSelectAll" type="button">Select all</button>
@@ -399,10 +411,10 @@
           <button id="handoffBtn" type="button" disabled title="Locked until clarity reaches 70/100 or the client approves">Download handoff pack ↓</button>
           <span id="copyNote" aria-live="polite"></span>
         </div>
-        <p id="handoffNote" aria-live="polite">🔒 Handoff pack is locked until clarity reaches 70/100 or the client approves — then it bundles the design blueprint, design tokens, brief, corrected prompt, AI preview, structured JSON and a README into one ZIP.</p>
+        <p id="handoffNote" aria-live="polite">🔒 Locked until clarity 70/100 or client approval.</p>
         <div class="blueprint" aria-labelledby="h-blueprint">
           <h3 id="h-blueprint">Design blueprint <span class="bp-file">DESIGN-BLUEPRINT.md</span></h3>
-          <p>The one file to design from — and the only file a vibe-coding tool needs: upload just DESIGN-BLUEPRINT.md and it builds the site from the master prompt inside. Summary, architecture, section order, palette, type, components, placeholders and asset checklist, built only from what the client confirmed. First inside the handoff pack, or grab it on its own.</p>
+          <p>The designer's starting file — confirmed details only.</p>
           <div class="row">
             <button id="blueprintPreviewBtn" type="button" disabled aria-expanded="false" aria-controls="blueprintPreview">Preview blueprint</button>
             <button id="blueprintDownloadBtn" type="button" disabled>Download DESIGN-BLUEPRINT.md ↓</button>
@@ -410,7 +422,7 @@
           </div>
           <pre id="blueprintPreview" hidden tabindex="0" aria-label="Design blueprint preview"></pre>
         </div>
-        <p id="exportGate" aria-live="polite">🔒 Locked for now — this draft can’t be edited or copied until clarity reaches 70/100 or the client approves. The questions above can be copied once they exist.</p>
+        <p id="exportGate" aria-live="polite">🔒 Locked until clarity 70/100 or client approval.</p>
       </div>
     </section>
 
@@ -418,7 +430,7 @@
   <section class="block client-approval" id="clientApproval" hidden aria-labelledby="h-client-approval">
     <div class="block-head"><div>
       <h2 id="h-client-approval" data-num="✓">Client approval</h2>
-      <p class="hint-line">You were sent this brief to check. Answer what you can, then approve — you will get a return link to send back.</p>
+      <p class="hint-line">Answer what you can, then approve.</p>
     </div></div>
     <div id="clientApprovalBody"></div>
   </section>
@@ -428,7 +440,7 @@
     <div class="block-head">
       <div>
         <h2 id="h-saved" data-num="04">Saved briefs</h2>
-        <p class="hint-line">Every finished preview is saved here with its brief — prompt, clarity, date and the design itself. Reopen verdict restores the verdict, answers and approval without a new AI call; See preview reopens the saved design; Load prompt puts the brief back in the box for a fresh debrief. Reloading clears the workspace — only this Saved briefs section keeps your briefs.</p>
+        <p class="hint-line">Preview + verdict, saved on this device.</p>
       </div>
     </div>
     <div class="row saved-tools">
@@ -439,7 +451,7 @@
       <span id="savedToolsNote" aria-live="polite"></span>
     </div>
     <div id="savedBriefsList" aria-live="polite"></div>
-    <p class="saved-note" id="savedBriefsNote">Saved on this device only — the last 10 briefs with their previews and run history, kept in your browser. Export a JSON backup or import one to move them; remove any entry and it is gone.</p>
+    <p class="saved-note" id="savedBriefsNote">This device only · last 10 · export/import JSON.</p>
   </section>
 
   <!-- 05 · WHAT'S NEXT (handoff pack shipped; 3rd feature changed) -->
@@ -448,7 +460,7 @@
       <div>
         <h2 id="h-next" data-num="05">Final round — promised, now live</h2>
         <p class="coming-soon-tag"><strong>3 promised features · live now</strong></p>
-        <p class="hint-line">The one-click handoff pack is live now — DESIGN-BLUEPRINT.md inside it is the designer’s starting file. Download it from The clean prompt above. The three Round 3 improvements are built into this page — use them above — approval link and scope guard sit together after Ask, answer, approve.</p>
+        <p class="hint-line">Built into this page — use them above.</p>
       </div>
     </div>
     <ol class="next-list">
@@ -459,7 +471,7 @@
         </div>
         <div class="next-copy">
           <h3>Shareable client approval link</h3>
-          <p>One link the client opens to answer the Must-ask questions and approve. <b>The tamper-evident return link is the sign-off</b> (checksum-verified, name self-typed) — approval can no longer be self-certified, and the 70/100 gate still applies.</p>
+          <p>Client answers + approves. <b>Return link = sign-off</b> (checksum, name self-typed).</p>
         </div>
         <div class="next-mock mock-phone" aria-hidden="true">
           <div class="mp-notch"></div>
@@ -478,7 +490,7 @@
         </div>
         <div class="next-copy">
           <h3>WhatsApp &amp; voice-note intake</h3>
-          <p>Paste or import the WhatsApp thread, upload a voice note, record one, or speak. <b>It is transcribed into the brief box</b> for checking, then the same debrief runs.</p>
+          <p>Chat, speak, record or upload — same debrief.</p>
         </div>
         <div class="next-mock mock-chat" aria-hidden="true">
           <div class="mc-bubble">Sir, website ke baare me voice note bhej raha hu…</div>
@@ -497,7 +509,7 @@
         </div>
         <div class="next-copy">
           <h3>Scope-creep guard</h3>
-          <p>A new change request lands mid-build? Paste it — BriefReady <b>diffs it against the approved brief</b>, flags what's genuinely new, and re-opens clarity before the extra work starts.</p>
+          <p>Paste a change request — <b>new scope flagged</b> vs approved brief.</p>
         </div>
         <div class="next-mock mock-diff" aria-hidden="true">
           <div class="md-head"><span class="md-shield"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.6v5.2c0 4.6-3 8-7 9.7-4-1.7-7-5.1-7-9.7V5.6Z"/><path d="m9 11.6 2.2 2.2L15.4 9.6"/></svg></span>Diff vs approved brief</div>
@@ -520,7 +532,7 @@
       <li><kbd>Esc</kbd> cancel edit / clear</li>
     </ul>
     <span class="team">Team ROCKET — Bhaskar Gupta (leader) · Devansh Kumar Haldkar · Abhineet Bajpai · Swapnil Mishra</span>
-    <span class="stack">Privacy in short: briefs/images go to the AI for that run only and aren’t kept server-side. Saved briefs, sign-off and baseline stay on this device. Approval links carry their data inside the link. Voice transcription runs in your browser where supported.</span>
+    <span class="stack">Briefs go to AI per run, not kept server-side. Saved data stays on this device.</span>
   </footer>
 </main>
 <div class="analysing" id="analysing" role="status" aria-live="polite" aria-hidden="true" tabindex="-1">
@@ -530,7 +542,7 @@
   <div class="a-dots" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i></div>
   <div class="a-track" role="progressbar" aria-label="Analysing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="analyseBar"><div class="a-fill" id="analyseFill"></div></div>
   <p class="a-pct"><span id="analysePct">0%</span><span id="analysePctSuffix"> · confirmed · unclear · missing</span></p>
-  <p class="a-note">Usually 20–60 seconds · fresh AI reading every click · brand-new preview design</p>
+  <p class="a-note">Usually 20–60s · fresh preview each run</p>
   <button type="button" id="analyseCancelBtn" class="analyse-cancel">Cancel debrief</button>
 </div>
 <div class="preview-popup" id="previewPopup" role="status" aria-live="polite" hidden>
@@ -553,7 +565,7 @@
       <button type="button" id="previewEditUndo" hidden>Undo edit</button>
       <span class="pp-edit-ver" id="previewEditVersion" aria-live="polite"></span>
     </div>
-    <p class="pp-edit-note">Uses AI credits. Everything else stays exactly as it is — if AI changes too much, the edit is rejected and your preview stays untouched.</p>
+    <p class="pp-edit-note">Uses credits. Too-big edits are rejected.</p>
   </div>
 </div>
 <div class="new-entry-popup" id="newEntryPopup" role="alertdialog" aria-labelledby="newEntryTitle" aria-describedby="newEntrySub" hidden>
@@ -574,7 +586,7 @@
 </div>
 
 <!-- Intro failsafe: KEEP INLINE in the exported index.html, before
-     script.js?v=20261226-compact-v74. It is independent of the
+     script.js?v=20261227-flow-v75. It is independent of the
      main script. HARD RULE: when intro + Start button markup exists, this
      watchdog NEVER hides, removes or aria-hides the intro — it only repairs
      its critical inline styles and, as a last resort, unlocks the app's
@@ -583,7 +595,7 @@
 <script data-briefready-failsafe="keep-inline">
 (function(){
   "use strict";
-  var BUILD = "20261226-compact-v74";
+  var BUILD = "20261227-flow-v75";
   window.__BRIEFREADY_BUILD__ = BUILD;
   function byId(id){ return document.getElementById(id); }
   function warn(msg, err){ /* production: silent - recovery UI carries the message */ }
@@ -846,7 +858,7 @@
   });
 })();
 </script>
-<script defer src="script.js?v=20261226-compact-v74"></script>
-<script defer src="final-features.js?v=20261226-compact-v74"></script>
+<script defer src="script.js?v=20261227-flow-v75"></script>
+<script defer src="final-features.js?v=20261227-flow-v75"></script>
 </body>
 </html>

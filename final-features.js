@@ -206,6 +206,75 @@
     var st = (typeof state !== "undefined") ? state : null;
     return String((st && st.clientName) || getValue("clientName") || "").trim();
   }
+  /* v75 approval scoping: a stored approval/baseline belongs to ONE
+     brief (its text/fingerprint/hash). It is "current" only when it
+     matches the brief on screen; otherwise it is labelled history
+     for a different brief and never used for this one. */
+  function normBriefText(t) {
+    return String(t || "").replace(/\s+/g, " ").trim();
+  }
+  function briefFingerprint(t) {
+    var text = normBriefText(t), h = 2166136261;
+    for (var i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i); h = Math.imul(h, 16777619);
+    }
+    return "fp" + (h >>> 0).toString(36) + "-" + text.length;
+  }
+  var verifiedHashFor = { text: "", hash: "" };
+  function recordBriefText(record, baseline) {
+    if (!record) return "";
+    if (record.brief) return String(record.brief);
+    /* Legacy records carry no brief text; the baseline saved with
+       the same id is that record's brief. */
+    if (baseline && record.id && baseline.id === record.id &&
+        baseline.brief) return String(baseline.brief);
+    return "";
+  }
+  function matchesCurrent(storedText, storedFp, storedHash) {
+    var st = (typeof state !== "undefined") ? state : null;
+    var current = normBriefText(currentBriefText());
+    if (!current || !(st && st.analyzed)) return false;
+    if (storedText && normBriefText(storedText) === current) return true;
+    if (storedFp && storedFp === briefFingerprint(current)) return true;
+    if (storedHash && verifiedHashFor.text === current &&
+        verifiedHashFor.hash === storedHash) return true;
+    return false;
+  }
+  function approvalScope() {
+    var record = storeGet(RECORD_KEY);
+    var baseline = storeGet(BASELINE_KEY);
+    var st = (typeof state !== "undefined") ? state : null;
+    var hasCurrent = !!(st && st.analyzed && normBriefText(currentBriefText()));
+    var currentText = normBriefText(currentBriefText());
+    return {
+      record: record, baseline: baseline, hasCurrent: hasCurrent,
+      recordMatchesText: !!(record && currentText &&
+        normBriefText(recordBriefText(record, baseline)) === currentText),
+      baselineMatchesText: !!(baseline && currentText &&
+        normBriefText(baseline.brief) === currentText),
+      recordForCurrent: !!(record && hasCurrent && matchesCurrent(
+        recordBriefText(record, baseline), record.briefFingerprint,
+        record.briefHash)),
+      baselineForCurrent: !!(baseline && hasCurrent && matchesCurrent(
+        baseline.brief, baseline.briefFingerprint, baseline.briefHash))
+    };
+  }
+  /* Async SHA check for legacy records (hash only, no brief text):
+     verify once per current brief, then re-render scoped. */
+  function verifyLegacyHash() {
+    var scope = approvalScope();
+    var current = normBriefText(currentBriefText());
+    if (!scope.hasCurrent || !current) return;
+    var need = (scope.record && scope.record.briefHash &&
+                !scope.recordForCurrent) ||
+               (scope.baseline && scope.baseline.briefHash &&
+                !scope.baselineForCurrent);
+    if (!need || verifiedHashFor.text === current) return;
+    sha256Hex(currentBriefText()).then(function (hash) {
+      verifiedHashFor = { text: current, hash: hash };
+      refreshApprovalScope("hash-verified");
+    }).catch(function () { /* sync text/fingerprint rules stand */ });
+  }
   function itemTexts(cat) {
     var st = (typeof state !== "undefined") ? state : null;
     var arr = (st && st.items && st.items[cat]) || [];
@@ -835,7 +904,8 @@
         "! Please open this link, answer the questions and approve the brief so we can start building:\n" + link);
       storeSet(REQUEST_KEY, {
         id: payload.id, created: payload.created,
-        clientName: payload.clientName, clarity: payload.clarity
+        clientName: payload.clientName, clarity: payload.clarity,
+        briefFingerprint: briefFingerprint(payload.brief)
       });
       var note = "Link ready — send it to the client. Generating it does " +
         "not approve anything; approval counts only when the client " +
@@ -1135,36 +1205,87 @@
   function renderApprovalRecord(record) {
     var box = el("approvalRecord");
     if (!box) return;
-    if (!record) { box.innerHTML = ""; return; }
+    var scope = approvalScope();
+    record = record || scope.record;
+    if (!record) {
+      box.innerHTML = scope.hasCurrent
+        ? "<p><b>No approval for this brief yet.</b> Create the client " +
+          "approval link above; their return link is the sign-off.</p>"
+        : "";
+      return;
+    }
     var statusText = {
-      "approved": "Approved ✓ — ready to build",
+      "approved": "Approved \u2713 \u2014 ready to build",
       "pending-clarity": "Client approved, but clarity is below " + GATE +
-        "/100 — Rescan verdict with the answers; build unlocks only at " +
+        "/100 \u2014 Rescan verdict with the answers; build unlocks only at " +
         GATE + "/100",
-      "pending-debrief": "Client approved — brief + answers loaded. " +
+      "pending-debrief": "Client approved \u2014 brief + answers loaded. " +
         "Debrief it, then Rescan verdict with the answers; build " +
         "unlocks only at clarity " + GATE + "/100"
     }[record.status] || record.status || "";
-    box.innerHTML =
-      "<p><b>" + escHtml(statusText) + "</b></p>" +
+    var detail =
       "<p>Approved by <b>" + escHtml(record.approver || "?") + "</b>" +
       (record.approvedAt ? " on " + escHtml(
         safe(function () {
           return new Date(record.approvedAt).toLocaleString();
         }, record.approvedAt)) : "") +
-      (record.clientName ? " · " + escHtml(record.clientName) : "") +
-      " · " + ((record.answers || []).length) + " answer" +
+      (record.clientName ? " \u00b7 " + escHtml(record.clientName) : "") +
+      " \u00b7 " + ((record.answers || []).length) + " answer" +
       ((record.answers || []).length === 1 ? "" : "s") + " on record" +
       (typeof record.clarityAtImport === "number"
-        ? " · clarity " + record.clarityAtImport + "/100" : "") +
+        ? " \u00b7 clarity " + record.clarityAtImport + "/100" : "") +
       "</p>" +
       ((record.answers || []).length
         ? "<ul>" + record.answers.map(function (a) {
-            return "<li>" + escHtml(humanQuestion(a.q)) + " → <b>" +
+            return "<li>" + escHtml(humanQuestion(a.q)) + " \u2192 <b>" +
                    escHtml(a.answer) + "</b></li>";
           }).join("") + "</ul>"
         : "");
+    if (scope.recordForCurrent || scope.recordMatchesText) {
+      box.innerHTML = "<p><b>" + escHtml(statusText) + "</b></p>" + detail;
+      return;
+    }
+    /* Different brief (or none debriefed): history only, clearly
+       separated \u2014 never presented as this brief's approval. */
+    box.innerHTML =
+      (scope.hasCurrent
+        ? "<p><b>No approval for this brief yet.</b></p>"
+        : "<p><b>No brief debriefed yet.</b></p>") +
+      "<div class=\"approval-history\">" +
+      "<p><b>Saved approval for a different brief</b> (history only " +
+      "\u2014 not this brief, not used for it): " +
+      escHtml(statusText) + "</p>" + detail + "</div>";
   }
+  var lastScopeIdentity = "";
+  function refreshApprovalScope(reason) {
+    var scope = approvalScope();
+    var identity = (scope.hasCurrent ? briefFingerprint(currentBriefText()) : "none") +
+      "|" + (scope.recordForCurrent ? "rec" : "-") +
+      "|" + (scope.baselineForCurrent ? "base" : "-");
+    var changed = identity !== lastScopeIdentity;
+    lastScopeIdentity = identity;
+    renderApprovalRecord(scope.record);
+    updateScopeBaselineNote();
+    if (changed && reason !== "hash-verified") {
+      /* Stale artefacts of the previous brief never linger as
+         current: old approval link, old scope result. */
+      lastApprovalLink = "";
+      setLinkOut("approvalLinkOut", "");
+      var wa = el("waApprovalLink");
+      if (wa && wa.dataset) delete wa.dataset.waUrl;
+      lastScopeResult = null;
+      var sr = el("scopeResult");
+      if (sr) sr.innerHTML = "";
+      if (scope.hasCurrent && !scope.recordForCurrent)
+        setText("approvalNote2",
+          "No approval for this brief yet \u2014 create its client " +
+          "approval link above. Any saved approval below belongs to " +
+          "a different brief.");
+    }
+    verifyLegacyHash();
+    syncFinalGates();
+  }
+  root.__BRIEFREADY_REFRESH_APPROVAL_SCOPE__ = refreshApprovalScope;
   function rerenderAll() {
     if (typeof renderCats === "function") safe(function () { renderCats(); });
     if (typeof refreshCorrected === "function")
@@ -1299,6 +1420,8 @@
         approver: payload.approver, approvedAt: payload.approvedAt,
         importedAt: nowIso(), clientName: payload.clientName || "",
         briefHash: payload.briefHash || briefHash,
+        brief: payload.brief || currentBriefText(),
+        briefFingerprint: briefFingerprint(payload.brief || currentBriefText()),
         clarityAtImport: clarityAtImport,
         answers: answers, skippedAnswers: skipped,
         checksum: payload.checksum
@@ -1310,6 +1433,8 @@
         approvedAt: payload.approvedAt,
         clientName: payload.clientName || currentClientName(),
         brief: payload.brief || currentBriefText(),
+        briefHash: payload.briefHash || briefHash,
+        briefFingerprint: briefFingerprint(payload.brief || currentBriefText()),
         clarity: clarityAtImport !== null ? clarityAtImport
                  : (typeof payload.clarity === "number" ? payload.clarity : null),
         confirmed: (payload.confirmed && payload.confirmed.length)
@@ -1321,8 +1446,8 @@
         questions: payload.questions || [],
         answers: answers
       });
-      renderApprovalRecord(record);
-      updateScopeBaselineNote();
+      lastScopeIdentity = "";
+      refreshApprovalScope("import");
       /* Approved baseline + record persist above; keep the saved
          brief snapshot in step so a later reload + Reopen verdict
          restores the approved state too. */
@@ -2104,6 +2229,7 @@ setIntake("Recording… " + t);
       v: 1, status: "approved", savedAt: nowIso(),
       clientName: currentClientName(),
       brief: currentBriefText(),
+      briefFingerprint: briefFingerprint(currentBriefText()),
       clarity: (typeof st.clarity === "number") ? st.clarity : null,
       confirmed: itemTexts("confirmed"),
       unclear: itemTexts("unclear"),
@@ -2114,32 +2240,47 @@ setIntake("Recording… " + t);
     };
   }
   function getBaseline() {
-    return storeGet(BASELINE_KEY) || currentApprovedBaseline();
+    /* v75: ONLY a baseline for the brief on screen. A saved
+       baseline for a different brief is history, never silently
+       used to judge this brief's scope. */
+    var scope = approvalScope();
+    if (scope.baselineForCurrent) return scope.baseline;
+    return currentApprovedBaseline();
   }
   function updateScopeBaselineNote() {
     var note = el("scopeBaselineNote");
     if (!note) return;
+    var scope = approvalScope();
     var base = getBaseline();
     if (!base) {
-      note.textContent = "No approved baseline yet — get the client " +
-        "approval imported first (or approve, then “Use current " +
-        "approved brief”). Scope checks compare against that baseline.";
+      note.textContent = (scope.baseline && scope.baselineMatchesText)
+        ? "Baseline saved for the loaded brief \u2014 debrief it and " +
+          "Rescan with the answers to activate the scope check."
+        : scope.baseline
+        ? "No approved baseline for this brief. The saved baseline " +
+          "belongs to a different brief" +
+          (scope.baseline.clientName ? " (" + scope.baseline.clientName + ")" : "") +
+          (scope.baseline.approver ? ", approved by " + scope.baseline.approver : "") +
+          " \u2014 history only, scope check will not use it here. " +
+          "Import this brief's client approval first."
+        : "No approved baseline yet \u2014 import the client approval " +
+          "for this brief first. Scope checks compare against it.";
       return;
     }
-    note.textContent = "Baseline: " +
-      (base.clientName ? base.clientName + " · " : "") +
+    note.textContent = "Baseline for this brief: " +
+      (base.clientName ? base.clientName + " \u00b7 " : "") +
       ((base.confirmed || []).length) + " confirmed item" +
       ((base.confirmed || []).length === 1 ? "" : "s") +
-      (base.approver ? " · approved by " + base.approver : "") +
+      (base.approver ? " \u00b7 approved by " + base.approver : "") +
       (base.approvedAt ? " on " + safe(function () {
           return new Date(base.approvedAt).toLocaleDateString();
         }, base.approvedAt) : "") +
       (typeof base.clarity === "number"
-        ? " · clarity " + base.clarity + "/100" : "") +
+        ? " \u00b7 clarity " + base.clarity + "/100" : "") +
       (base.status && base.status !== "approved"
-        ? " · ⚠ approval still " + humanStatus(base.status) +
-          " — finish the rescan before treating this as final"
-        : " ✓");
+        ? " \u00b7 \u26a0 approval still " + humanStatus(base.status) +
+          " \u2014 finish the rescan before treating this as final"
+        : " \u2713");
   }
   function normalizeScopeItems(raw) {
     var items = [];
@@ -2343,8 +2484,16 @@ setIntake("Recording… " + t);
     }
     var baseline = getBaseline();
     if (!baseline) {
-      sayError("No approved baseline to compare against — import the " +
-               "client approval first, or use the current approved brief.");
+      var stored = approvalScope().baseline;
+      sayError((stored && approvalScope().baselineMatchesText)
+        ? "Baseline is saved for this brief but no debrief is on " +
+          "screen \u2014 debrief + Rescan first, then check scope."
+        : stored
+        ? "The saved baseline belongs to a different brief, so it " +
+          "was NOT used for this one. Import this brief's client " +
+          "approval first, then check scope."
+        : "No approved baseline to compare against — import the " +
+          "client approval first, or use the current approved brief.");
       updateScopeBaselineNote();
       return Promise.resolve(null);
     }
@@ -2485,13 +2634,24 @@ setIntake("Recording… " + t);
       }
       importApproval(text);
     });
-    var saved = storeGet(RECORD_KEY);
-    if (saved) renderApprovalRecord(saved);
+    renderApprovalRecord(storeGet(RECORD_KEY));
   }
 
   /* v67 critic fixes: honest button gating (no click-to-error) */
   function syncFinalGates() {
     var st = (typeof state !== "undefined") ? state : null;
+    /* v75: brief identity changed (debrief/sample/load/clear) ->
+       re-scope approval + baseline UI at once. */
+    var scopeNow = approvalScope();
+    var identityNow = (scopeNow.hasCurrent
+        ? briefFingerprint(currentBriefText()) : "none") +
+      "|" + (scopeNow.recordForCurrent ? "rec" : "-") +
+      "|" + (scopeNow.baselineForCurrent ? "base" : "-");
+    if (identityNow !== lastScopeIdentity && !syncFinalGates._refreshing) {
+      syncFinalGates._refreshing = true;
+      try { refreshApprovalScope("identity-change"); }
+      finally { syncFinalGates._refreshing = false; }
+    }
     var hasDebrief = !!(st && st.analyzed) ||
       (doc && doc.body && doc.body.classList.contains("has-debrief"));
     var gen = el("genApprovalBtn");
@@ -2611,6 +2771,9 @@ setIntake("Recording… " + t);
     hiddenTranscript: function () { return hiddenTranscript; },
     revealTranscript: revealTranscript,
     getBaseline: getBaseline,
+    approvalScope: approvalScope,
+    refreshApprovalScope: refreshApprovalScope,
+    briefFingerprint: briefFingerprint,
     /* Test hook (like __BRIEFREADY_HANDOFF__): lets a harness stub
        Whisper so the voice-alone flow can be verified headless. */
     setTranscriberForTest: function (fn) {
